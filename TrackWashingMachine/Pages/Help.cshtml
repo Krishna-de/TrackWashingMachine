@@ -7,15 +7,16 @@
 
 <style>
     .help-hero {
-        background: linear-gradient(135deg, #0d47a1 0%, #1565c0 100%);
+        background: #fff;
+        border: 1px solid var(--line);
         border-radius: 16px;
-        color: #fff;
+        color: var(--ink);
         padding: 2rem 1.5rem 1.75rem;
         margin-bottom: 1.5rem;
         text-align: center;
     }
     .help-hero h1 { font-size: 1.5rem; font-weight: 700; margin-bottom: .35rem; }
-    .help-hero p  { font-size: .92rem; opacity: .85; margin: 0; }
+    .help-hero p  { font-size: .92rem; color: var(--muted); margin: 0; }
 
     .section-eyebrow {
         font-size: .68rem; font-weight: 700; letter-spacing: .1em;
@@ -36,7 +37,7 @@
     }
     .step-num {
         width: 40px; height: 40px;
-        background: #1565c0;
+        background: #4f46e5;
         color: #fff;
         border-radius: 12px;
         display: flex; align-items: center; justify-content: center;
@@ -53,8 +54,8 @@
         font-size: .82rem;
         line-height: 1.45;
     }
-    .step-note-blue   { background: #e3f2fd; color: #1565c0; }
-    .step-note-orange { background: #fff3e0; color: #c64f00; }
+    .step-note-blue   { background: #eef2ff; color: #4f46e5; }
+    .step-note-orange { background: #fff3e0; color: #b45309; }
 
     .machine-pills {
         display: grid; grid-template-columns: 1fr 1fr; gap: .5rem;
@@ -63,13 +64,13 @@
     .machine-pill {
         border-radius: 10px; padding: .6rem .8rem; font-size: .82rem;
     }
-    .machine-pill.washer { background: #e3f2fd; color: #1565c0; }
-    .machine-pill.dryer  { background: #fff3e0; color: #c64f00; }
+    .machine-pill.washer { background: #eef2ff; color: #4f46e5; }
+    .machine-pill.dryer  { background: #fff3e0; color: #b45309; }
     .machine-pill-name   { font-weight: 700; font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; }
     .machine-pill-status { margin-top: .15rem; opacity: .85; }
     .sdot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
     .sdot-green { background: #34a853; }
-    .sdot-red   { background: #e53935; }
+    .sdot-red   { background: #dc2626; }
 
     .bill-example {
         border: 1px solid #e8eaf0; border-radius: 10px; padding: .7rem 1rem;
@@ -80,14 +81,14 @@
         font-size: .85rem; padding: .3rem 0;
         border-bottom: 1px solid #e8eaf0;
     }
-    .bill-row:last-child { border-bottom: none; font-weight: 700; color: #1565c0; }
+    .bill-row:last-child { border-bottom: none; font-weight: 700; color: #4f46e5; }
     .bill-label { color: #6c757d; }
 
     .faq-accordion .accordion-button {
         font-size: .88rem; font-weight: 600; background: #fff;
     }
     .faq-accordion .accordion-button:not(.collapsed) {
-        background: #e3f2fd; color: #1565c0; box-shadow: none;
+        background: #eef2ff; color: #4f46e5; box-shadow: none;
     }
     .faq-accordion .accordion-body {
         font-size: .87rem; color: #5a6a8a; line-height: 1.6;
@@ -167,8 +168,8 @@
         <h3>Before you start — check these first</h3>
         <p>A few things to check <em>before</em> pressing Start or loading the machines:</p>
 
-        <div style="margin-top:.75rem;border:1px solid #e3f2fd;border-radius:10px;overflow:hidden">
-            <div style="background:#1565c0;color:#fff;padding:.45rem .85rem;font-size:.78rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase">
+        <div style="margin-top:.75rem;border:1px solid #eef2ff;border-radius:10px;overflow:hidden">
+            <div style="background:#4f46e5;color:#fff;padding:.45rem .85rem;font-size:.78rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase">
                 🫧 Washer — 8 kg capacity
             </div>
             <div style="padding:.65rem .85rem;font-size:.86rem;color:#37474f;line-height:1.6">
@@ -177,7 +178,7 @@
         </div>
 
         <div style="margin-top:.6rem;border:1px solid #fff3e0;border-radius:10px;overflow:hidden">
-            <div style="background:#c64f00;color:#fff;padding:.45rem .85rem;font-size:.78rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase">
+            <div style="background:#b45309;color:#fff;padding:.45rem .85rem;font-size:.78rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase">
                 🌡️ Dryer — 10 kg capacity · check the water tray first!
             </div>
             <div style="padding:.65rem .85rem;font-size:.86rem;color:#37474f;line-height:1.6">
@@ -206,7 +207,7 @@
     <div class="step-num">6</div>
     <div class="step-body">
         <h3>How billing works</h3>
-        <p>Each cycle is charged at <strong>€0.50 per hour</strong>, rounded up to the nearest full hour. Short test runs under 5 minutes are free. Your monthly total is calculated automatically.</p>
+        <p>Each cycle costs <strong>€0.50 per started hour</strong>, and the first 5 minutes of every cycle are free — so a 1 h 04 min wash is €0.50 and a 1 h 20 min wash is €1.00. Test runs under 5 minutes are not charged.</p>
         <div class="bill-example">
             <div class="bill-row"><span class="bill-label">3 washer cycles · 2.5 hrs</span><span>€1.50</span></div>
             <div class="bill-row"><span class="bill-label">2 dryer cycles · 1.8 hrs</span><span>€1.00</span></div>
@@ -218,8 +219,8 @@
 <div class="step-card">
     <div class="step-num">7</div>
     <div class="step-body">
-        <h3>View your current bill</h3>
-        <p>Scroll down on the home screen to see <strong>My Bill</strong> — your usage so far this month, the amount due, and whether your previous months are settled.</p>
+        <h3>Check your account</h3>
+        <p>Scroll down on the home screen to <strong>My account</strong>. It works like a bank account: one balance at the top (what you owe, or your credit), then every cycle and every payment as its own line, newest first. Tap <strong>See all transactions</strong> to filter by month.</p>
     </div>
 </div>
 
@@ -228,7 +229,7 @@
     <div class="step-body">
         <h3>Pay your admin</h3>
         <p>Payments are collected by your admin, not through the app. Pay however you've agreed (cash, bank transfer, etc.). Your admin will mark it as received in the system.</p>
-        <div class="step-note step-note-blue">Once recorded, your balance updates and you'll see a "Paid" status for that month.</div>
+        <div class="step-note step-note-blue">Once recorded, the payment appears in your account and the balance goes down. Paying more than you owe leaves a credit that covers your next cycles.</div>
     </div>
 </div>
 
@@ -271,7 +272,7 @@
         </h2>
         <div id="faq3" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
             <div class="accordion-body">
-                Yes — go to <strong>History</strong> in the top menu (or the History tab at the bottom of the screen on mobile). You'll see all your past cycles. Your admin can also show you a full statement with payment history.
+                Yes — go to <strong>History</strong> in the top menu (or the History tab at the bottom of the screen on mobile). You'll see all your past cycles. Your full statement — every charge and payment with the running balance — is under <strong>My account</strong> on the home screen and on your <strong>Profile</strong>.
             </div>
         </div>
     </div>

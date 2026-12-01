@@ -4,11 +4,11 @@
     ViewData["Title"] = "My Consumption";
 }
 
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
     <h4 class="mb-0">Consumption</h4>
     @if (Model.IsAdmin)
     {
-        <div class="btn-group">
+        <div class="btn-group text-nowrap">
             <button class="btn btn-sm @(Model.ShowAll ? "btn-primary" : "btn-outline-primary")"
                     onclick="location.href='/Consumption?all=true'">All Users</button>
             <button class="btn btn-sm @(!Model.ShowAll ? "btn-primary" : "btn-outline-primary")"
@@ -61,7 +61,7 @@
        scroll container the trailing Actions column (Report) becomes unreachable.
        Low-value columns are also hidden on small screens so Report stays on screen. *@
     <div class="card-body p-0 table-responsive">
-        <table class="table table-hover mb-0">
+        <table class="table table-hover mb-0 table-stack">
             <thead class="table-light">
                 <tr>
                     @if (Model.IsAdmin) { <th class="text-muted d-none d-lg-table-cell">#</th> }
@@ -149,7 +149,7 @@
             <small class="text-muted">Device data = current month only (P110 limitation)</small>
         </div>
         <div class="card-body p-0">
-            <table class="table table-hover mb-0" id="energy-compare-table">
+            <table class="table table-hover mb-0 table-stack" id="energy-compare-table">
                 <thead class="table-light">
                     <tr>
                         <th>Month</th>

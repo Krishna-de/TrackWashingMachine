@@ -44,42 +44,12 @@
     </div>
 </div>
 
-<!-- Billing history -->
-<div class="card">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <strong>Billing History</strong>
-        <small class="text-muted">€0.50 / hr · billed per started hour</small>
-    </div>
-    <div class="card-body p-0">
-        <table class="table table-hover mb-0">
-            <thead class="table-light">
-                <tr>
-                    <th>Month</th>
-                    <th class="text-center">Cycles</th>
-                    <th class="text-end">Time</th>
-                    <th class="text-end">Due</th>
-                    <th class="text-end">Paid</th>
-                    <th class="text-center">Status</th>
-                </tr>
-            </thead>
-            <tbody id="hist-tbody">
-                <tr><td colspan="6" class="text-center text-muted py-4">Loading…</td></tr>
-            </tbody>
-            <tfoot id="hist-foot" class="table-light fw-semibold" style="display:none">
-                <tr>
-                    <td>Total</td>
-                    <td class="text-center" id="foot-cycles">—</td>
-                    <td class="text-end" id="foot-time">—</td>
-                    <td class="text-end" id="foot-due">—</td>
-                    <td class="text-end" id="foot-paid">—</td>
-                    <td class="text-center" id="foot-balance">—</td>
-                </tr>
-            </tfoot>
-        </table>
-    </div>
-</div>
+<!-- Account statement — the same bank-style view as the dashboard -->
+<h6 class="fw-bold mb-2 mt-4">My account</h6>
+<div id="my-account"><div class="text-center text-muted py-3">Loading…</div></div>
 
 @section Scripts {
+<script src="~/js/ledger.js" asp-append-version="true"></script>
 <script>
 async function changePassword() {
     const cur     = document.getElementById('cur-pw').value;
@@ -126,62 +96,17 @@ async function changePassword() {
     }
 }
 
-async function loadHistory() {
+async function loadAccount() {
+    const el = document.getElementById('my-account');
     try {
-        const rows = await (await fetch('/api/billing/my/history')).json();
-        const tbody = document.getElementById('hist-tbody');
-        if (!rows.length) {
-            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">No billing history yet</td></tr>';
-            return;
-        }
-
-        let totCycles = 0, totHours = 0, totDue = 0, totPaid = 0;
-
-        tbody.innerHTML = rows.map(r => {
-            totCycles += r.cycleCount;
-            totHours  += r.totalHours;
-            totDue    += r.amountDue;
-            totPaid   += r.amountPaid;
-
-            const monthLabel = new Date(r.month + '-02')
-                .toLocaleString('default', { month: 'long', year: 'numeric' });
-            const balance = Math.max(0, r.balance);
-            const badge = r.fullyPaid
-                ? '<span class="badge bg-success">Paid</span>'
-                : r.amountPaid > 0
-                    ? '<span class="badge bg-warning text-dark">Partial</span>'
-                    : r.amountDue > 0
-                        ? '<span class="badge bg-danger">Unpaid</span>'
-                        : '<span class="badge bg-secondary">No use</span>';
-            const notesHtml = r.notes
-                ? `<br><small class="text-muted">${r.notes}</small>` : '';
-
-            return `<tr>
-                <td>${monthLabel}${notesHtml}</td>
-                <td class="text-center">${r.cycleCount}</td>
-                <td class="text-end">${(() => { const m = Math.round(r.totalHours * 60); const hh = Math.floor(m/60); return hh > 0 ? `${hh}h ${m%60}m` : `${m}m`; })()}</td>
-                <td class="text-end">€${r.amountDue.toFixed(2)}</td>
-                <td class="text-end">€${r.amountPaid.toFixed(2)}</td>
-                <td class="text-center">${badge}${!r.fullyPaid && r.amountDue > 0 ? `<br><small class="text-danger fw-semibold">€${balance.toFixed(2)} left</small>` : ''}</td>
-            </tr>`;
-        }).join('');
-
-        // Footer totals
-        const totalBalance = Math.max(0, totDue - totPaid);
-        document.getElementById('foot-cycles').textContent  = totCycles;
-        document.getElementById('foot-time').textContent    = Math.round(totHours * 60) + 'min';
-        document.getElementById('foot-due').textContent     = '€' + totDue.toFixed(2);
-        document.getElementById('foot-paid').textContent    = '€' + totPaid.toFixed(2);
-        document.getElementById('foot-balance').innerHTML   = totalBalance > 0.001
-            ? `<span class="text-danger">€${totalBalance.toFixed(2)} owed</span>`
-            : `<span class="text-success">All paid</span>`;
-        document.getElementById('hist-foot').style.display = '';
+        const resp = await fetch('/api/my/account');
+        if (!resp.ok) throw new Error();
+        Acct.render(el, await resp.json(), { forTenant: true });
     } catch {
-        document.getElementById('hist-tbody').innerHTML =
-            '<tr><td colspan="6" class="text-center text-danger py-4">Failed to load history</td></tr>';
+        el.innerHTML = '<div class="text-center text-danger py-3">Could not load your account</div>';
     }
 }
 
-loadHistory();
+loadAccount();
 </script>
 }

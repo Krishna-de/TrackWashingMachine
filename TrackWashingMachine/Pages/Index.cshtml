@@ -109,8 +109,8 @@
          data-bs-backdrop="static" data-bs-keyboard="false">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content">
-                <div class="modal-header" style="background:linear-gradient(135deg,#0d47a1,#1565c0)">
-                    <h5 class="modal-title text-white" id="announce-title">Update</h5>
+                <div class="modal-header" style="background:var(--accent-50);border-bottom:1px solid var(--accent-100)">
+                    <h5 class="modal-title" id="announce-title" style="color:var(--accent-600)">Update</h5>
                 </div>
                 <div class="modal-body" id="announce-body"></div>
                 <div class="modal-footer">
@@ -295,8 +295,8 @@
 {
     <div class="card mb-4" id="disputes-card" style="display:none">
         <div class="card-header d-flex justify-content-between align-items-center"
-             style="background:linear-gradient(135deg,#b71c1c,#e53935)">
-            <span class="fw-semibold text-white">🚩 Open Disputes</span>
+             style="background:#fef2f2">
+            <span class="fw-semibold" style="color:var(--owe-700)">🚩 Open Disputes</span>
             <span class="badge bg-light text-dark" id="disputes-count">0</span>
         </div>
         <div class="card-body p-0"><div id="disputes-list" class="small"></div></div>
@@ -308,7 +308,7 @@
 {
     <div class="card mb-4" id="admin-outstanding-card" style="display:none">
         <div class="card-header bill-card-header d-flex justify-content-between align-items-center">
-            <span class="fw-semibold text-white">Outstanding Balances</span>
+            <span class="fw-semibold">Outstanding Balances</span>
             <a href="/Billing" class="btn btn-sm btn-light btn-sm py-0">Manage</a>
         </div>
         <div class="card-body">
@@ -334,8 +334,8 @@
             </div>
 
             <div class="text-muted small fw-semibold mb-1" style="letter-spacing:.04em">
-                CUMULATIVE PER TENANT
-                <span class="fw-normal" style="opacity:.7">— all months, credits netted</span>
+                TENANT ACCOUNTS
+                <span class="fw-normal" style="opacity:.7">— tap one to record a payment</span>
             </div>
             <div id="admin-balance-list" class="small"></div>
 
@@ -347,62 +347,32 @@
     </div>
 }
 
-@* My billing summary — regular users only *@
+@* My account — regular users only. Same bank-style view as the admin's account screen. *@
 @if (!Model.IsAdmin)
 {
-    <div class="card mb-4">
-        <div class="card-header bill-card-header d-flex justify-content-between align-items-center">
-            <span class="fw-semibold text-white">My Bill — <span id="bill-month"></span></span>
-            <strong style="color:rgba(255,255,255,.9)">€0.50/hr</strong>
+    <div class="mb-4">
+        <div class="d-flex justify-content-between align-items-baseline flex-wrap column-gap-3 mb-2">
+            <h6 class="fw-bold mb-0">My account</h6>
+            <span class="text-muted" style="font-size:.78rem">€0.50 per started hour · first 5 min free</span>
         </div>
-        <div class="card-body">
-            <div class="row g-2 text-center">
-                <div class="col-4">
-                    <div class="stat-card">
-                        <div class="stat-val text-info" id="bill-hours">—</div>
-                        <div class="stat-lbl">Time Used</div>
-                    </div>
-                </div>
-                <div class="col-4">
-                    <div class="stat-card">
-                        <div class="stat-val text-danger" id="bill-due">—</div>
-                        <div class="stat-lbl">This Month</div>
-                    </div>
-                </div>
-                <div class="col-4">
-                    <div class="stat-card">
-                        <div class="stat-val" id="bill-balance">—</div>
-                        <div class="stat-lbl">Paid</div>
-                    </div>
-                </div>
-            </div>
-            @* Single cumulative position across every month — owed or credit, never both *@
-            <div id="bill-net-row" class="mt-3 p-3 rounded text-center" style="display:none">
-                <div class="fw-bold" id="bill-net-amount" style="font-size:1.5rem;line-height:1.15"></div>
-                <div class="text-muted small mt-1" id="bill-net-note"></div>
-                <div class="small mt-2 pt-2" id="bill-net-breakdown" style="border-top:1px solid rgba(0,0,0,.08)"></div>
-            </div>
-            <div id="bill-status" class="text-center mt-3 small"></div>
-            <div class="text-center mt-3">
-                <button class="btn btn-sm btn-outline-secondary" onclick="openMyStatement()">
-                    View full statement
-                </button>
-            </div>
+        <div id="my-account"><div class="text-center text-muted py-3">Loading…</div></div>
+        <div class="text-center mt-2">
+            <button class="btn btn-sm btn-outline-secondary" onclick="openMyStatement()">See all transactions</button>
         </div>
     </div>
 
-    <!-- My Statement Modal -->
+    <!-- Full statement -->
     <div class="modal fade" id="myStmtModal" tabindex="-1">
-        <div class="modal-dialog modal-lg">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">My Statement</h5>
+        <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
+            <div class="modal-content" style="border-radius:18px">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title">My statement</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <div class="modal-body" id="my-stmt-body">
+                <div class="modal-body pt-2" id="my-stmt-body">
                     <div class="text-center text-muted py-3">Loading…</div>
                 </div>
-                <div class="modal-footer">
+                <div class="modal-footer border-0">
                     <button class="btn btn-sm btn-outline-secondary" onclick="window.print()">Print</button>
                     <button class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
                 </div>
@@ -419,7 +389,7 @@
            class="btn btn-sm btn-outline-secondary py-1">View All</a>
     </div>
     <div class="card-body p-0">
-        <table class="table table-hover mb-0">
+        <table class="table table-hover mb-0 table-stack">
             <thead class="table-light">
                 <tr>
                     @if (Model.IsAdmin) { <th class="text-muted">#</th> }
@@ -742,87 +712,30 @@ function fmtAgo(date) {
     return `${Math.floor(sec/3600)}h ago`;
 }
 
+// The tenant's account: balance card plus their latest few transactions.
+let myAccount = null;
 async function loadMyBill() {
     if (IS_ADMIN) return;
-    const month = new Date().toISOString().slice(0,7);
-    document.getElementById('bill-month').textContent =
-        new Date(month+'-02').toLocaleString('default',{month:'long',year:'numeric'});
     try {
-        const [b, history] = await Promise.all([
-            fetch(`/api/billing/my/${month}`).then(r => r.json()),
-            fetch('/api/billing/my/history').then(r => r.json())
-        ]);
-
-        if (b) {
-            const min = Math.round(b.totalHours * 60);
-            const hh  = Math.floor(min / 60), mm = min % 60;
-            document.getElementById('bill-hours').textContent = hh > 0 ? `${hh}h ${mm}m` : `${mm}m`;
-            document.getElementById('bill-due').textContent   = `€${b.amountDue.toFixed(2)}`;
-            const balEl = document.getElementById('bill-balance');
-            balEl.textContent = `€${Math.max(0, b.amountPaid).toFixed(2)}`;
-            balEl.className   = 'stat-val ' + (b.fullyPaid ? 'text-success' : 'text-muted');
-            document.getElementById('bill-status').innerHTML = b.fullyPaid
-                ? '<span class="badge bg-success px-3 py-2">Paid — Thank you!</span>'
-                : b.amountPaid > 0
-                    ? `<span class="badge bg-warning text-dark px-3 py-2">Partial — €${b.amountPaid.toFixed(2)} received</span>`
-                    : b.amountDue > 0
-                        ? '<span class="badge bg-danger px-3 py-2">Payment pending</span>'
-                        : '<span class="badge bg-secondary px-3 py-2">No usage this month</span>';
-        }
-
-        // Cumulative position across ALL months: everything charged vs everything paid.
-        // Overpaid months offset unpaid ones, so this is a single figure — owed or credit.
-        const netRow = document.getElementById('bill-net-row');
-        if (history && history.length) {
-            const totalDue  = history.reduce((s, h) => s + h.amountDue,  0);
-            const totalPaid = history.reduce((s, h) => s + h.amountPaid, 0);
-            const net       = Math.round((totalDue - totalPaid) * 100) / 100;
-
-            const owes = net >  0.001;
-            const inCr = net < -0.001;
-
-            netRow.style.background = owes ? 'rgba(198,40,40,.08)' : 'rgba(27,94,32,.08)';
-            netRow.style.border     = owes ? '1px solid rgba(198,40,40,.25)' : '1px solid rgba(27,94,32,.25)';
-
-            const amtEl = document.getElementById('bill-net-amount');
-            amtEl.className   = 'fw-bold ' + (owes ? 'text-danger' : 'text-success');
-            amtEl.textContent = owes ? `You owe €${net.toFixed(2)}`
-                              : inCr ? `€${Math.abs(net).toFixed(2)} in credit`
-                                     : 'All settled';
-
-            document.getElementById('bill-net-note').textContent = owes
-                ? 'Total still owed across all months — please pay your admin'
-                : inCr
-                    ? 'You have paid ahead — this rolls over to next month'
-                    : 'Nothing owed. Thank you!';
-
-            document.getElementById('bill-net-breakdown').innerHTML =
-                `<span class="text-muted">Charged <strong>€${totalDue.toFixed(2)}</strong>
-                 · Paid <strong>€${totalPaid.toFixed(2)}</strong>
-                 over ${history.length} month${history.length === 1 ? '' : 's'}</span>`;
-
-            netRow.style.display = '';
-        } else {
-            netRow.style.display = 'none';
-        }
-    } catch {}
-}
-
-// Tenant's own statement, rendered as a bank-style transaction ledger.
-async function openMyStatement() {
-    const modal = new bootstrap.Modal(document.getElementById('myStmtModal'));
-    const body  = document.getElementById('my-stmt-body');
-    body.innerHTML = '<div class="text-center text-muted py-3">Loading…</div>';
-    modal.show();
-    try {
-        const rows = await (await fetch('/api/my/ledger')).json();
-        renderLedgerInto(body, rows, { forTenant: true });
+        const resp = await fetch('/api/my/account');
+        if (!resp.ok) throw new Error();
+        myAccount = await resp.json();
+        Acct.render(document.getElementById('my-account'), myAccount,
+                    { forTenant: true, compact: true, limit: 5 });
     } catch {
-        body.innerHTML = '<div class="text-center text-danger py-3">Failed to load statement</div>';
+        document.getElementById('my-account').innerHTML =
+            '<div class="text-center text-danger py-3">Could not load your account</div>';
     }
 }
 
-
+// Full statement with filters, in a modal.
+async function openMyStatement() {
+    const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('myStmtModal'));
+    const body  = document.getElementById('my-stmt-body');
+    modal.show();
+    if (!myAccount) await loadMyBill();
+    if (myAccount) Acct.render(body, myAccount, { forTenant: true });
+}
 
 // Feature 2 + 5 — load user stats (avg durations + month summary)
 async function loadMyStats() {
@@ -854,15 +767,18 @@ async function loadMyStats() {
         document.getElementById('strip-dryer').textContent =
             `Dryer ${dryerStat?.monthCycles ?? 0}×`;
 
-        // Fetch bill for the due amount
-        const b = await (await fetch(`/api/billing/my/${month}`)).json();
-        if (b) {
+        // Account balance — the same figure as the "My account" card
+        if (!myAccount) await loadMyBill();
+        if (myAccount) {
+            const bal   = myAccount.summary.balance;
             const dueEl = document.getElementById('strip-due');
-            if (b.fullyPaid) {
-                dueEl.innerHTML = '<span style="color:#2e7d32;font-weight:700">✓ Paid</span>';
+            if (bal > 0.001) {
+                dueEl.innerHTML = `Owed: <strong>${Acct.eur(bal)}</strong>`;
+                dueEl.style.color = 'var(--owe)';
             } else {
-                dueEl.innerHTML = `Due: <strong>€${b.amountDue.toFixed(2)}</strong>`;
-                dueEl.style.color = b.amountDue > 0 ? '#c62828' : '#555';
+                dueEl.innerHTML = bal < -0.001
+                    ? `<span style="color:#2e7d32;font-weight:700">${Acct.eur(bal)} credit</span>`
+                    : '<span style="color:#2e7d32;font-weight:700">✓ Settled</span>';
             }
         }
 
@@ -877,8 +793,8 @@ async function loadAdminStats() {
         const bills = await (await fetch(`/api/admin/billing/${month}`)).json();
         const cycles      = bills.reduce((s, b) => s + b.cycleCount, 0);
         const totalHours  = bills.reduce((s, b) => s + b.totalHours, 0);
-        const totalDue    = bills.reduce((s, b) => s + b.amountDue, 0);
-        const outstanding = bills.reduce((s, b) => s + Math.max(0, b.balance), 0);
+        const totalDue    = bills.reduce((s, b) => s + b.charged, 0);
+        const outstanding = bills.reduce((s, b) => s + Math.max(0, b.balance), 0);   // balance today
         document.getElementById('adm-cycles').textContent      = cycles;
         const totalMin = Math.round(totalHours * 60);
         const admHH = Math.floor(totalMin / 60), admMM = totalMin % 60;
@@ -1048,71 +964,67 @@ async function loadAdminOutstanding() {
         const card = document.getElementById('admin-outstanding-card');
         card.style.display = '';
 
-        // Cumulative position: credits already netted against debts per tenant.
+        // Every tenant's account balance — the same figure their own statement shows.
         const list       = balances || [];
         const netOwed    = list.reduce((s, b) => s + b.owed,   0);
         const netCredit  = list.reduce((s, b) => s + b.credit, 0);
         const usersOwing = list.filter(b => b.owed > 0.001).length;
 
-        document.getElementById('admin-net-owed').textContent     = `€${netOwed.toFixed(2)}`;
-        document.getElementById('admin-total-credit').textContent = `€${netCredit.toFixed(2)}`;
+        document.getElementById('admin-net-owed').textContent     = Acct.eur(netOwed);
+        document.getElementById('admin-total-credit').textContent = Acct.eur(netCredit);
         document.getElementById('admin-users-owing').textContent  = usersOwing;
 
-        const fmtMo = m => new Date(m + '-02').toLocaleString('default', {month:'short', year:'2-digit'});
-
-        // Show anyone with a non-zero position; settled tenants are noise here.
-        const active = list.filter(b => Math.abs(b.net) > 0.001);
+        const esc = Acct.esc;
+        // Anyone with a balance either way; settled tenants are noise here.
+        const active = list.filter(b => Math.abs(b.balance) > 0.001).sort((a, b) => b.balance - a.balance);
+        const listEl = document.getElementById('admin-balance-list');
         if (active.length) {
-            const rows = active
-                .sort((a, b) => b.net - a.net)   // biggest debtors first, credits last
-                .map(b => {
-                    // Only the months that actually move the needle
-                    const parts = (b.months || [])
-                        .filter(m => Math.abs(m.balance) > 0.001)
-                        .map(m => m.balance > 0
-                            ? `${fmtMo(m.month)} €${m.balance.toFixed(2)}`
-                            : `${fmtMo(m.month)} −€${Math.abs(m.balance).toFixed(2)}`)
-                        .join(' · ');
-                    const badge = b.net > 0.001
-                        ? `<span class="text-danger fw-bold ms-3 text-nowrap">€${b.net.toFixed(2)} owed</span>`
-                        : `<span class="text-success fw-bold ms-3 text-nowrap">+€${Math.abs(b.net).toFixed(2)} credit</span>`;
-                    const archived = b.isArchived
-                        ? ' <span class="badge bg-secondary" style="font-size:.62em;vertical-align:middle">moved out</span>'
-                        : '';
-                    return `<div class="d-flex justify-content-between align-items-start py-1 border-bottom">
-                        <span>
-                            <strong>${b.username}</strong> <span class="text-muted">${b.apartment || '—'}</span>${archived}
-                            <span class="d-block text-muted" style="font-size:.78em">
-                                due €${b.totalDue.toFixed(2)} · paid €${b.totalPaid.toFixed(2)}${parts ? ' — ' + parts : ''}
-                            </span>
+            listEl.innerHTML = active.map(b => {
+                const badge = b.balance > 0.001
+                    ? `<span class="text-danger fw-bold text-nowrap">${Acct.eur(b.balance)} owed</span>`
+                    : `<span class="text-success fw-bold text-nowrap">${Acct.eur(b.balance)} credit</span>`;
+                const overdue = b.overdue > 0.001
+                    ? `<span class="badge bg-danger-subtle text-danger-emphasis ms-1">${Acct.eur(b.overdue)} overdue</span>` : '';
+                const archived = b.isArchived
+                    ? ' <span class="badge bg-secondary" style="font-size:.62em;vertical-align:middle">moved out</span>' : '';
+                const last = b.lastPaymentAt
+                    ? `last paid ${Acct.eur(b.lastPaymentAmount)} on ${new Date(b.lastPaymentAt).toLocaleDateString('default', { day: 'numeric', month: 'short' })}`
+                    : 'no payments yet';
+                return `<a href="#" class="d-flex justify-content-between align-items-start py-2 border-bottom text-decoration-none text-body"
+                           data-acct="${b.userId}">
+                    <span>
+                        <strong>${esc(b.username)}</strong> <span class="text-muted">${esc(b.apartment || '—')}</span>${archived}
+                        <span class="d-block text-muted" style="font-size:.78em">
+                            charged ${Acct.eur(b.totalCharged)} · paid ${Acct.eur(b.totalPaid)} · ${last}
                         </span>
-                        ${badge}
-                    </div>`;
-                });
-            document.getElementById('admin-balance-list').innerHTML = rows.join('');
+                    </span>
+                    <span class="ms-3 text-end">${badge}${overdue ? '<br>' + overdue : ''}</span>
+                </a>`;
+            }).join('');
+            listEl.querySelectorAll('[data-acct]').forEach(el => el.onclick = ev => {
+                ev.preventDefault();
+                const b = list.find(x => x.userId === +el.dataset.acct);
+                Acct.openAdmin(b.userId, { name: b.username, onChange: () => { loadAdminOutstanding(); loadAdminStats(); loadFinancialSummary(); } });
+            });
         } else {
-            document.getElementById('admin-balance-list').innerHTML =
-                '<div class="text-success py-1">Everyone is settled up.</div>';
+            listEl.innerHTML = '<div class="text-success py-1">Everyone is settled up.</div>';
         }
 
-        // All-time per-apartment summary
+        // All-time per-apartment summary (balance positive = owed, as everywhere else)
         if (aptData && aptData.length) {
             document.getElementById('admin-apt-summary').style.display = '';
-            const aptRows = aptData.map(a => {
-                const isCredit = a.net > 0.001;
-                const isOwed   = a.net < -0.001;
-                const netLabel = isCredit
-                    ? `<span class="text-success fw-bold">+€${a.net.toFixed(2)} credit</span>`
-                    : isOwed
-                        ? `<span class="text-danger fw-bold">€${Math.abs(a.net).toFixed(2)} owed</span>`
-                        : `<span class="text-success">Settled</span>`;
+            document.getElementById('admin-apt-list').innerHTML = aptData.map(a => {
+                const label = a.balance > 0.001
+                    ? `<span class="text-danger fw-bold">${Acct.eur(a.balance)} owed</span>`
+                    : a.balance < -0.001
+                        ? `<span class="text-success fw-bold">${Acct.eur(a.balance)} credit</span>`
+                        : '<span class="text-success">Settled</span>';
                 return `<div class="d-flex justify-content-between align-items-center py-1 border-bottom">
-                    <span><strong>${a.apartment}</strong>
-                    <span class="text-muted ms-2" style="font-size:.8em">due €${a.totalDue.toFixed(2)} · paid €${a.totalPaid.toFixed(2)}</span></span>
-                    <span class="ms-3 text-nowrap">${netLabel}</span>
+                    <span><strong>${esc(a.apartment)}</strong>
+                    <span class="text-muted ms-2" style="font-size:.8em">charged ${Acct.eur(a.totalCharged)} · paid ${Acct.eur(a.totalPaid)}</span></span>
+                    <span class="ms-3 text-nowrap">${label}</span>
                 </div>`;
-            });
-            document.getElementById('admin-apt-list').innerHTML = aptRows.join('');
+            }).join('');
         }
     } catch {}
 }

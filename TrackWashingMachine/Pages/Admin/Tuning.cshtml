@@ -6,7 +6,7 @@
 
 <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
     <h5 class="mb-0 fw-bold">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1565c0"
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4f46e5"
              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-1">
             <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
             <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
@@ -82,7 +82,7 @@ async function loadTuning() {
             <div class="col-md-6">
                 <div class="card h-100">
                     <div class="card-header d-flex justify-content-between align-items-center"
-                         style="background:${isDryer ? 'linear-gradient(135deg,#c64f00,#f57c00)' : 'linear-gradient(135deg,#0d47a1,#1565c0)'}">
+                         style="background:${isDryer ? 'var(--dryer-500)' : 'var(--washer-500)'}">
                         <span class="fw-semibold text-white">${esc(m.machine)}</span>
                         <span class="small text-white" style="opacity:.9">
                             ${m.live.powerW.toFixed(1)} W ${live}

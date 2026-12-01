@@ -19,12 +19,20 @@ real power traces — see [docs/MACHINE-TUNING.md](docs/MACHINE-TUNING.md).
 the last poll that drew real power, so the wind-down after a machine finishes is
 never charged.
 
-**Tenants** see live machine status, their own bill as a single owed-or-credit
-figure, and a bank-style statement listing every charge and payment with a
-running balance. They can report any cycle that looks wrong.
+Each tenant has one account, like a bank account: every cycle is a charge, every
+payment or correction is its own entry, and the balance is charges minus entries.
+Every screen — tenant and admin — shows that same balance. Payments settle the
+oldest charges first, so "overdue" only counts charges from earlier months that
+are still unpaid.
 
-**Admins** get per-apartment balances, payment recording and deletion, move-out
-settlement, tenant dispute resolution, machine tuning, and power-log export.
+**Tenants** see live machine status, their account balance (owed or in credit),
+and a bank-style list of every charge and payment with the running balance. They
+can report any cycle that looks wrong.
+
+**Admins** get every tenant's account, can record a payment (with the date it was
+received), add a correction with a reason (credit for a faulty cycle, or undo a
+payment entered by mistake), or delete a single wrong entry. Plus per-apartment
+balances, tenant dispute resolution, machine tuning, and power-log export.
 
 **Telegram** (optional) pushes cycle start/finish and tenant disputes to an admin
 chat, with inline buttons to delete or trim a disputed cycle, plus `/status`,

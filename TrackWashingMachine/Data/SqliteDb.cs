@@ -269,5 +269,51 @@ public class SqliteDb
             """;
             await m.ExecuteNonQueryAsync();
         }
+
+        if (version < 11)
+        {
+            // Payments used to be one running total per tenant per month, overwritten on
+            // every save. That lost every individual payment, could not express a correction,
+            // and let each screen net months against each other differently. From here on a
+            // tenant's account is a list of entries — each payment or correction its own row —
+            // and every screen derives the same balance from charges minus entries.
+            //
+            // Each non-zero monthly total becomes one entry, dated when it was recorded, so
+            // every tenant's lifetime balance is unchanged by the migration. The old Payments
+            // table is left in place untouched as a pre-migration snapshot; nothing reads it.
+            using var tx = conn.BeginTransaction();
+            var m = conn.CreateCommand();
+            m.Transaction = tx;
+            m.CommandText = """
+                CREATE TABLE IF NOT EXISTS PaymentEntries (
+                    Id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                    UserId      INTEGER NOT NULL,
+                    Kind        TEXT    NOT NULL DEFAULT 'payment',  -- 'payment' | 'correction'
+                    Amount      REAL    NOT NULL,                    -- + lowers what the tenant owes, − raises it
+                    PaidAt      TEXT    NOT NULL,                    -- when the money moved (UTC)
+                    Notes       TEXT    NOT NULL DEFAULT '',
+                    CreatedAt   TEXT    NOT NULL,                    -- when it was entered (UTC)
+                    LegacyMonth TEXT,                                -- set only on rows migrated from Payments
+                    FOREIGN KEY(UserId) REFERENCES Users(Id)
+                );
+                CREATE INDEX IF NOT EXISTS IX_PaymentEntries_User ON PaymentEntries(UserId, PaidAt);
+
+                INSERT INTO PaymentEntries (UserId, Kind, Amount, PaidAt, Notes, CreatedAt, LegacyMonth)
+                SELECT UserId,
+                       CASE WHEN AmountPaid < 0 THEN 'correction' ELSE 'payment' END,
+                       ROUND(AmountPaid, 2),
+                       COALESCE(NULLIF(PaidAt, ''), Month || '-28T12:00:00.0000000Z'),
+                       COALESCE(Notes, ''),
+                       COALESCE(NULLIF(PaidAt, ''), Month || '-28T12:00:00.0000000Z'),
+                       Month
+                FROM Payments
+                WHERE AmountPaid <> 0
+                ORDER BY COALESCE(NULLIF(PaidAt, ''), Month || '-28T12:00:00.0000000Z'), Id;
+
+                PRAGMA user_version = 11;
+            """;
+            await m.ExecuteNonQueryAsync();
+            tx.Commit();
+        }
     }
 }

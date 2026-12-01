@@ -40,7 +40,11 @@ public class MachineMonitorServiceTests : IAsyncLifetime
                 ["ConnectionStrings:Default"] = connStr,
                 ["Washer:StartThresholdW"]    = "10",  // > 10 W → cycle starts
                 ["Washer:EndThresholdW"]      = "3",   // < 3 W → low-power counter
-                ["Washer:EndDelaySeconds"]    = "15"   // 15 s of low power → cycle ends
+                ["Washer:EndDelaySeconds"]    = "15",  // 15 s of low power → cycle ends
+                // These tests drive single-poll transitions; the 3-poll start debounce and
+                // deep-off fast path are tuning features with their own defaults.
+                ["Washer:StartDebounceSamples"] = "1",
+                ["Washer:DeepOffSeconds"]       = "0"
             })
             .Build();
 
@@ -94,6 +98,9 @@ public class MachineMonitorServiceTests : IAsyncLifetime
     {
         _tapo.IsOnAsync().Returns(plugOn);
         _tapo.GetCurrentPowerAsync().Returns(powerW);
+        // The monitor reads TryGetCurrentPowerAsync (null = unreachable); an unmocked call
+        // returns null and every tick is skipped.
+        _tapo.TryGetCurrentPowerAsync().Returns((double?)powerW);
         for (var i = 0; i < times; i++)
             await _sut.TickAsync();
     }
@@ -291,6 +298,7 @@ public class MachineMonitorServiceTests : IAsyncLifetime
         // No user claim — plug is on but idle (machine left running with no laundry)
         _tapo.IsOnAsync().Returns(true);
         _tapo.GetCurrentPowerAsync().Returns(0.5);
+        _tapo.TryGetCurrentPowerAsync().Returns((double?)0.5);
 
         // 120 ticks × 5 s = 600 s = exactly the IdleShutoffSeconds threshold
         for (var i = 0; i < 120; i++)

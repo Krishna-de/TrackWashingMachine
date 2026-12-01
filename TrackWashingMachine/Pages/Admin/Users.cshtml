@@ -102,27 +102,8 @@
     </div>
 </div>
 
-<!-- Settle Debts Modal -->
-<div class="modal fade" id="settleModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header bg-warning-subtle">
-                <h5 class="modal-title" id="settle-title">Settle Debts</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <div id="settle-err" class="alert alert-danger d-none"></div>
-                <div id="settle-body"></div>
-            </div>
-            <div class="modal-footer" id="settle-footer">
-                <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                <button class="btn btn-warning" onclick="submitSettle()">Record Settlement</button>
-            </div>
-        </div>
-    </div>
-</div>
-
 @section Scripts {
+<script src="~/js/ledger.js" asp-append-version="true"></script>
 <script>
 const userModal = new bootstrap.Modal(document.getElementById('userModal'));
 const pwModal   = new bootstrap.Modal(document.getElementById('pwModal'));
@@ -131,6 +112,7 @@ async function loadUsers() {
     const resp = await fetch('/api/admin/users');
     if (!resp.ok) return;
     const users = await resp.json();
+    window._users = users;
 
     const tbody = document.getElementById('users-tbody');
     const cards = document.getElementById('users-cards');
@@ -162,7 +144,7 @@ async function loadUsers() {
                 ${!u.isArchived ? `<button class="btn btn-sm btn-outline-primary me-1" onclick="openEdit(${u.id}, '${esc(u.username)}', '${esc(u.apartment)}', ${u.isAdmin})">Edit</button>` : ''}
                 ${!u.isArchived ? `<button class="btn btn-sm btn-outline-warning me-1" onclick="openPw(${u.id})">Password</button>` : ''}
                 ${archiveBtn}
-                <button class="btn btn-sm btn-outline-info me-1" onclick="openSettle(${u.id}, '${esc(u.username)}')">Settle</button>
+                ${!u.isAdmin ? `<button class="btn btn-sm btn-outline-success me-1" onclick="openAccount(${u.id})">Account</button>` : ''}
                 <button class="btn btn-sm btn-outline-danger" onclick="deleteUser(${u.id}, '${esc(u.username)}')">Delete</button>
             </td>
         </tr>`;
@@ -203,7 +185,7 @@ function userCard(u, since, archivedOn) {
         u.isArchived
             ? item('Restore tenant', 'text-success', `restoreUser(${u.id}, '${name}')`)
             : item('Mark moved out', '', `archiveUser(${u.id}, '${name}')`),
-        item('Settle debts', '', `openSettle(${u.id}, '${name}')`),
+        !u.isAdmin ? item('Account &amp; payments', '', `openAccount(${u.id})`) : '',
         '<li><hr class="dropdown-divider"></li>',
         item('Delete user', 'text-danger', `deleteUser(${u.id}, '${name}')`)
     ].join('');
@@ -335,72 +317,15 @@ async function deleteUser(id, username) {
     }
 }
 
-let settleModal, settleUserId = null;
-
-async function openSettle(id, username) {
-    settleUserId = id;
-    document.getElementById('settle-title').textContent = `Settle Debts — ${username}`;
-    document.getElementById('settle-body').innerHTML = '<p class="text-muted">Loading…</p>';
-    document.getElementById('settle-err').classList.add('d-none');
-    settleModal.show();
-
-    const resp = await fetch(`/api/admin/users/${id}/outstanding`);
-    const months = await resp.json();
-
-    if (!months.length) {
-        document.getElementById('settle-body').innerHTML = '<p class="text-success fw-semibold">No outstanding balance.</p>';
-        document.getElementById('settle-footer').classList.add('d-none');
-        return;
-    }
-    document.getElementById('settle-footer').classList.remove('d-none');
-
-    const total = months.reduce((s, m) => s + Math.round((m.amountDue - m.amountPaid) * 100) / 100, 0);
-    const fmt = v => '€' + v.toFixed(2);
-    const rows = months.map(m => {
-        const bal = Math.round((m.amountDue - m.amountPaid) * 100) / 100;
-        return `<tr>
-            <td>${m.month}</td>
-            <td>${fmt(m.amountDue)}</td>
-            <td>${fmt(m.amountPaid)}</td>
-            <td class="fw-semibold text-danger">${fmt(bal)}</td>
-        </tr>`;
-    }).join('');
-
-    document.getElementById('settle-body').innerHTML = `
-        <table class="table table-sm mb-3">
-            <thead><tr><th>Month</th><th>Due</th><th>Paid</th><th>Balance</th></tr></thead>
-            <tbody>${rows}</tbody>
-            <tfoot><tr class="table-warning fw-bold"><td colspan="3">Total Outstanding</td><td>${fmt(total)}</td></tr></tfoot>
-        </table>
-        <div class="mb-3">
-            <label class="form-label fw-semibold">Amount to Settle (€)</label>
-            <input id="settle-amount" type="number" step="0.01" min="0" class="form-control" value="${total.toFixed(2)}" />
-        </div>
-        <div class="mb-2">
-            <label class="form-label fw-semibold">Notes</label>
-            <input id="settle-notes" type="text" class="form-control" placeholder="e.g. Move-out settlement" value="Move-out settlement" />
-        </div>`;
-}
-
-async function submitSettle() {
-    const amount = parseFloat(document.getElementById('settle-amount').value);
-    const notes  = document.getElementById('settle-notes').value.trim();
-    const errEl  = document.getElementById('settle-err');
-    if (isNaN(amount) || amount < 0) { showErr(errEl, 'Enter a valid amount'); return; }
-
-    const resp = await fetch(`/api/admin/users/${settleUserId}/settle`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount, notes })
-    });
-    if (resp.ok) { settleModal.hide(); loadUsers(); }
-    else showErr(errEl, 'Failed to record settlement');
+// Balance, statement, payments and corrections — the shared account screen.
+function openAccount(id) {
+    const u = (window._users || []).find(x => x.id === id);
+    Acct.openAdmin(id, { name: u?.username });
 }
 
 function showErr(el, msg) { el.textContent = msg; el.classList.remove('d-none'); }
 function esc(s) { return (s ?? '').replace(/'/g,"&#39;").replace(/"/g,"&quot;"); }
 
-settleModal = new bootstrap.Modal(document.getElementById('settleModal'));
 loadUsers();
 </script>
 }
