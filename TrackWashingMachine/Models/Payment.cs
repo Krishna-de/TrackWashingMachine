@@ -1,77 +1,106 @@
 namespace TrackWashingMachine.Models;
 
-public class Payment
+/// <summary>Kinds of <see cref="PaymentEntry"/>.</summary>
+public static class EntryKinds
 {
-    public int Id { get; set; }
-    public int UserId { get; set; }
-    public string Month { get; set; } = "";    // "2026-03"
-    public double AmountPaid { get; set; }
-    public DateTime? PaidAt { get; set; }
-    public string Notes { get; set; } = "";
-}
-
-/// <summary>Combined billing view for a user in a given month.</summary>
-public class MonthlyBill
-{
-    public int UserId { get; set; }
-    public string Username { get; set; } = "";
-    public string Apartment { get; set; } = "";
-    public string Month { get; set; } = "";
-
-    public double TotalHours { get; set; }
-    public int CycleCount { get; set; }
-    /// <summary>Total kWh from device energy API — accurate per-cycle measurement.</summary>
-    public double TotalKWh { get; set; }
-
-    /// €0.50 per 60-min block, ceiling per cycle, cycles ≤5 min are free.
-    /// Computed in SQL as SUM(CEIL(MAX(0,(minutes-5)/60)) × 0.50).
-    public double AmountDue { get; set; }
-    public double AmountPaid { get; set; }
-    public double Balance => Math.Round(AmountDue - AmountPaid, 2);
-
-    public bool FullyPaid => Balance <= 0.001;
-    public int? PaymentId { get; set; }
-    public string Notes { get; set; } = "";
-    public DateTime? PaidAt { get; set; }
-    /// <summary>Sum of overpayments from all other months — credit available to offset this month's due.</summary>
-    public double AvailableCredit { get; set; }
-    /// <summary>Net amount still owed after applying available credit.</summary>
-    public double NetDue => Math.Max(0, Math.Round(Balance - AvailableCredit, 2));
+    /// <summary>Money received from the tenant. Always positive.</summary>
+    public const string Payment = "payment";
+    /// <summary>
+    /// A balance change with no money received: positive credits the tenant (e.g. a faulty
+    /// cycle), negative undoes something recorded by mistake. Always carries a reason.
+    /// </summary>
+    public const string Correction = "correction";
 }
 
 /// <summary>
-/// A user's cumulative lifetime position: everything ever charged vs everything ever paid.
-/// This is the authoritative "does this tenant owe money" figure — overpayments in one
-/// month offset debts in another, and months that only have a payment (no cycles) count too.
+/// One line on a tenant's account other than a cycle charge: a payment or a correction.
+/// Entries are never edited — a mistake is fixed by deleting the entry or adding a
+/// correction — so the account always shows exactly what happened.
 /// </summary>
-public class UserBalance
+public class PaymentEntry
+{
+    public int Id { get; set; }
+    public int UserId { get; set; }
+    public string Kind { get; set; } = EntryKinds.Payment;
+    /// <summary>Positive lowers what the tenant owes; negative raises it.</summary>
+    public double Amount { get; set; }
+    /// <summary>When the money moved (or the correction applies), UTC.</summary>
+    public DateTime PaidAt { get; set; }
+    public string Notes { get; set; } = "";
+    /// <summary>When the entry was typed in, UTC.</summary>
+    public DateTime CreatedAt { get; set; }
+    /// <summary>Only on entries migrated from the old one-total-per-month payments.</summary>
+    public string? LegacyMonth { get; set; }
+}
+
+/// <summary>
+/// A tenant's account position: every cycle charge ever, minus every payment and
+/// correction ever. This is the only "what is owed" figure; every screen shows it.
+/// </summary>
+public class AccountSummary
 {
     public int UserId { get; set; }
     public string Username { get; set; } = "";
     public string Apartment { get; set; } = "";
     public bool IsArchived { get; set; }
-    public double TotalDue { get; set; }
+
+    public int CycleCount { get; set; }
+    public double TotalCharged { get; set; }
+    /// <summary>Net of all payments and corrections.</summary>
     public double TotalPaid { get; set; }
-    /// <summary>Positive = tenant owes us. Negative = tenant is in credit.</summary>
-    public double Net => Math.Round(TotalDue - TotalPaid, 2);
-    public double Owed  => Math.Max(0,  Net);
-    public double Credit => Math.Max(0, -Net);
-    /// <summary>Per-month ledger, oldest first. Includes settled, unpaid, and credit months.</summary>
-    public List<UserMonthHistory> Months { get; set; } = new();
+
+    /// <summary>Positive = tenant owes. Negative = tenant is in credit.</summary>
+    public double Balance => Math.Round(TotalCharged - TotalPaid, 2);
+    public double Owed   => Math.Max(0,  Balance);
+    public double Credit => Math.Max(0, -Balance);
+
+    /// <summary>
+    /// The part of <see cref="Owed"/> that comes from charges before the current month.
+    /// Payments settle the oldest charges first, so this is what is genuinely late.
+    /// </summary>
+    public double Overdue { get; set; }
+
+    public DateTime? LastPaymentAt { get; set; }
+    public double? LastPaymentAmount { get; set; }
+}
+
+/// <summary>One tenant's line on the admin billing page for a single month.</summary>
+public class MonthlyBill
+{
+    public int UserId { get; set; }
+    public string Username { get; set; } = "";
+    public string Apartment { get; set; } = "";
+    public bool IsArchived { get; set; }
+    public string Month { get; set; } = "";
+
+    public int CycleCount { get; set; }
+    public double TotalHours { get; set; }
+    public double TotalKWh { get; set; }
+    /// <summary>Cycle charges started in this month.</summary>
+    public double Charged { get; set; }
+    /// <summary>Payments and corrections dated in this month, net.</summary>
+    public double Paid { get; set; }
+
+    /// <summary>Account balance at the start of the month. Positive = owed.</summary>
+    public double OpeningBalance { get; set; }
+    public double ClosingBalance => Math.Round(OpeningBalance + Charged - Paid, 2);
+
+    /// <summary>Account balance today, and how much of it is late.</summary>
+    public double Balance { get; set; }
+    public double Overdue { get; set; }
 }
 
 /// <summary>
-/// One line on a bank-statement-style ledger: either a cycle charge or a payment.
-/// Charges are per cycle, and because the billing ceiling is applied per cycle and then
-/// summed, the charges in a month add up exactly to that month's AmountDue.
+/// One line on a tenant's bank-style statement: a cycle charge, a payment or a correction,
+/// oldest first, with the running balance after it.
 /// </summary>
 public class LedgerEntry
 {
     public DateTime Date { get; set; }
-    /// <summary>"charge" or "payment".</summary>
+    /// <summary>"charge", "payment" or "correction".</summary>
     public string Kind { get; set; } = "";
-    public double Charge  { get; set; }
-    public double Payment { get; set; }
+    /// <summary>Effect on the tenant: charges negative, payments positive, corrections either.</summary>
+    public double Amount { get; set; }
     /// <summary>Running balance after this line. Positive = tenant owes.</summary>
     public double Balance { get; set; }
 
@@ -81,34 +110,15 @@ public class LedgerEntry
     public double? Minutes  { get; set; }
     public double? Kwh      { get; set; }
 
-    // Payment detail
-    public string? Month { get; set; }
-    public string? Notes { get; set; }
+    // Payment / correction detail
+    public int?    EntryId     { get; set; }
+    public string? Notes       { get; set; }
+    public string? LegacyMonth { get; set; }
 }
 
-/// <summary>Unpaid balance from a prior month for a user.</summary>
-public class OverdueBill
+/// <summary>Everything the account screen needs for one tenant.</summary>
+public class AccountView
 {
-    public int UserId { get; set; }
-    public string Username { get; set; } = "";
-    public string Apartment { get; set; } = "";
-    public string Month { get; set; } = "";
-    public double Balance { get; set; }
-}
-
-/// <summary>One month's usage + payment for a single user (used in history view).</summary>
-public class UserMonthHistory
-{
-    public string Month { get; set; } = "";
-    public int CycleCount { get; set; }
-    public double TotalHours { get; set; }
-    public double TotalKWh { get; set; }
-    /// €0.50 per 60-min block, ceiling per cycle, cycles ≤5 min are free.
-    /// Computed in SQL as SUM(CEIL(MAX(0,(minutes-5)/60)) × 0.50).
-    public double AmountDue { get; set; }
-    public double AmountPaid { get; set; }
-    public double Balance => Math.Round(AmountDue - AmountPaid, 2);
-    public bool FullyPaid => Balance <= 0.001;
-    public string Notes { get; set; } = "";
-    public DateTime? PaidAt { get; set; }
+    public AccountSummary Summary { get; set; } = new();
+    public List<LedgerEntry> Entries { get; set; } = new();
 }

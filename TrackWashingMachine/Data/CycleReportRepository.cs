@@ -69,41 +69,36 @@ public class CycleReportRepository
         return Convert.ToInt32(await cmd.ExecuteScalarAsync());
     }
 
-    /// <summary>Billing state of the month a disputed cycle falls in.</summary>
-    public sealed record MonthContext(string Month, double Due, double Paid)
+    /// <summary>The cycle owner's account balance. Positive = they owe.</summary>
+    public sealed record AccountContext(double Charged, double Paid)
     {
-        public bool AlreadySettled => Paid >= Due - 0.001 && Due > 0;
+        public double Balance => Math.Round(Charged - Paid, 2);
+        /// <summary>Nothing owed: reducing a charge now leaves a credit, not a refund.</summary>
+        public bool AlreadySettled => Balance <= 0.001;
     }
 
     /// <summary>
-    /// What the cycle's month currently looks like on the owner's bill. Used to warn that
-    /// removing a charge from an already-paid month turns into a credit rather than a refund.
+    /// The disputed cycle owner's account position, used to warn that removing a charge
+    /// from a tenant who has already paid up turns into a credit rather than a refund.
     /// </summary>
-    public async Task<MonthContext?> GetMonthContextAsync(int recordId)
+    public async Task<AccountContext?> GetAccountContextAsync(int recordId)
     {
         using var conn = _db.GetConnection();
         await conn.OpenAsync();
         var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            SELECT substr(c.StartTime,1,7) AS Month,
-                   (SELECT ROUND(SUM(CEIL(MAX(0.0,((julianday(x.EndTime)-julianday(x.StartTime))*1440-5)/60.0))*0.50),2)
+        cmd.CommandText = $"""
+            SELECT (SELECT COALESCE(SUM({BillingRules.ChargeSql("x")}), 0)
                       FROM ConsumptionRecords x
-                     WHERE x.UserId = c.UserId AND x.EndTime IS NOT NULL
-                       AND (julianday(x.EndTime)-julianday(x.StartTime))*1440 >= 5
-                       AND substr(x.StartTime,1,7) = substr(c.StartTime,1,7)) AS Due,
-                   COALESCE((SELECT p.AmountPaid FROM Payments p
-                              WHERE p.UserId = c.UserId
-                                AND p.Month = substr(c.StartTime,1,7)), 0) AS Paid
+                     WHERE x.UserId = c.UserId AND {BillingRules.BillableSql("x")}) AS Charged,
+                   (SELECT COALESCE(SUM(p.Amount), 0)
+                      FROM PaymentEntries p WHERE p.UserId = c.UserId) AS Paid
             FROM ConsumptionRecords c
             WHERE c.Id = $id
         """;
         cmd.Parameters.AddWithValue("$id", recordId);
         using var r = await cmd.ExecuteReaderAsync();
         if (!await r.ReadAsync()) return null;
-        return new MonthContext(
-            r.GetString(0),
-            r.IsDBNull(1) ? 0 : r.GetDouble(1),
-            r.IsDBNull(2) ? 0 : r.GetDouble(2));
+        return new AccountContext(Math.Round(r.GetDouble(0), 2), Math.Round(r.GetDouble(1), 2));
     }
 
     public async Task<CycleReport?> GetByIdAsync(int id)

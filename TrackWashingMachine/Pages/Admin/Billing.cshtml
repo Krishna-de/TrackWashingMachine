@@ -4,46 +4,46 @@
     ViewData["Title"] = "Monthly Billing";
 }
 
-<div class="d-flex justify-content-between align-items-center mb-2">
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
     <div>
-        <h4 class="mb-0">Monthly Billing</h4>
-        <small class="text-muted">Rate: <strong>€0.50 / hr</strong> &mdash; time rounded <strong>up</strong> to the nearest full hour</small>
+        <h4 class="mb-0">Billing</h4>
+        <small class="text-muted"><strong>€0.50</strong> per started hour &mdash; the first 5 minutes of every cycle are free</small>
     </div>
     <div class="d-flex gap-2 align-items-center">
         <button class="btn btn-sm btn-outline-success" onclick="openManualCycle()">+ Add Cycle</button>
         <label class="form-label mb-0 fw-semibold">Month:</label>
-        <input type="month" id="month-picker" class="form-control" style="width:160px"
+        <input type="month" id="month-picker" class="form-control" style="width:190px"
                value="@Model.Month" onchange="changeMonth(this.value)" />
     </div>
 </div>
 
-<!-- Overdue alert banner (feature 2) -->
+<!-- Tenants with charges from before this month still unpaid -->
 <div id="overdue-banner" class="d-none mb-3"></div>
 
-<!-- Summary row -->
-<div class="row g-3 mb-3" id="summary-row">
-    <div class="col-md-3">
-        <div class="card text-center py-3">
-            <div class="text-muted small">Total Due</div>
-            <div id="sum-due" class="fs-3 fw-bold text-danger">—</div>
+<!-- Month at a glance + where every account stands today -->
+<div class="row g-3 mb-3">
+    <div class="col-6 col-md-3">
+        <div class="stat-card">
+            <div class="stat-val" id="sum-charged" style="color:#1f2329">—</div>
+            <div class="stat-lbl">Charged in <span class="sum-month"></span></div>
         </div>
     </div>
-    <div class="col-md-3">
-        <div class="card text-center py-3">
-            <div class="text-muted small">Total Paid</div>
-            <div id="sum-paid" class="fs-3 fw-bold text-success">—</div>
+    <div class="col-6 col-md-3">
+        <div class="stat-card">
+            <div class="stat-val text-success" id="sum-paid">—</div>
+            <div class="stat-lbl">Received in <span class="sum-month"></span></div>
         </div>
     </div>
-    <div class="col-md-3">
-        <div class="card text-center py-3">
-            <div class="text-muted small">Outstanding</div>
-            <div id="sum-balance" class="fs-3 fw-bold text-warning">—</div>
+    <div class="col-6 col-md-3">
+        <div class="stat-card">
+            <div class="stat-val text-danger" id="sum-owed">—</div>
+            <div class="stat-lbl">Owed now · <span id="sum-owing">0 tenants</span></div>
         </div>
     </div>
-    <div class="col-md-3">
-        <div class="card text-center py-3">
-            <div class="text-muted small">Total Wash Time</div>
-            <div id="sum-hours" class="fs-3 fw-bold text-info">—</div>
+    <div class="col-6 col-md-3">
+        <div class="stat-card">
+            <div class="stat-val" id="sum-credit" style="color:#2e7d32">—</div>
+            <div class="stat-lbl">Credit held now</div>
         </div>
     </div>
 </div>
@@ -51,6 +51,11 @@
 <!-- kWh breakdown strip -->
 <div class="card mb-3 border-0" style="background:linear-gradient(135deg,#e8f5e9,#f1f8e9)">
     <div class="card-body py-2 d-flex flex-wrap gap-4 align-items-center">
+        <div>
+            <span class="text-muted small">Wash time</span><br>
+            <strong id="sum-hours" class="fs-5 text-info">—</strong>
+        </div>
+        <div class="vr d-none d-md-block"></div>
         <div>
             <span class="text-muted small">Total Energy (kWh)</span><br>
             <strong id="sum-kwh" class="fs-5 text-success">—</strong>
@@ -61,45 +66,13 @@
             <strong id="sum-elec-cost" class="fs-5 text-secondary">—</strong>
             <span class="text-muted" style="font-size:.72rem"> &#64; €0.30/kWh</span>
         </div>
-        <div class="vr d-none d-md-block"></div>
-        <div class="text-muted small lh-sm" style="max-width:240px">
-            Energy is measured directly from the plug for each cycle.
-            Use this to verify actual electricity usage per tenant.
-        </div>
     </div>
 </div>
 
-<!-- Apartment leaderboard (feature 3) -->
-<div class="card mb-3">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <strong>Per-Apartment Breakdown</strong>
-        <button class="btn btn-sm btn-outline-secondary py-1" onclick="toggleAptStats()">Toggle</button>
-    </div>
-    <div id="apt-stats-body" class="card-body p-0 table-responsive">
-        <table class="table table-sm mb-0">
-            <thead class="table-light">
-                <tr>
-                    <th>Apartment</th>
-                    <th class="text-center">Users</th>
-                    <th class="text-center">Cycles</th>
-                    <th>Time Used</th>
-                    <th>Amount Due</th>
-                    <th>Amount Paid</th>
-                    <th>Balance</th>
-                </tr>
-            </thead>
-            <tbody id="apt-tbody">
-                <tr><td colspan="7" class="text-center text-muted py-2">Loading…</td></tr>
-            </tbody>
-        </table>
-    </div>
-</div>
-
-<!-- Billing Table -->
-<div class="card">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <strong>User Billing</strong>
-        <!-- CSV export (feature 4) -->
+<!-- Tenant accounts for the month -->
+<div class="card mb-3" style="border-radius:16px;overflow:hidden">
+    <div class="card-header d-flex justify-content-between align-items-center bg-white">
+        <strong>Tenant accounts</strong>
         <button class="btn btn-sm btn-outline-primary py-1" onclick="exportCsv()">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-1">
                 <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
@@ -107,28 +80,32 @@
             Export CSV
         </button>
     </div>
-    <div class="card-body p-0 table-responsive">
-        <table class="table table-hover align-middle mb-0">
+    <div id="tenant-list" class="list-group list-group-flush">
+        <div class="list-group-item text-center text-muted py-3">Loading…</div>
+    </div>
+</div>
+
+<!-- Apartment breakdown -->
+<div class="card mb-3">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>Per-Apartment Breakdown</strong>
+        <button class="btn btn-sm btn-outline-secondary py-1" onclick="toggleAptStats()">Toggle</button>
+    </div>
+    <div id="apt-stats-body" class="card-body p-0 table-responsive">
+        <table class="table table-sm mb-0" style="font-variant-numeric:tabular-nums">
             <thead class="table-light">
                 <tr>
-                    <th class="d-none d-md-table-cell">Apartment</th>
-                    <th>User</th>
-                    <th class="d-none d-lg-table-cell">Cycles</th>
-                    <th class="d-none d-xl-table-cell">Actual Time</th>
-                    <th class="d-none d-lg-table-cell">Duration</th>
-                    <th class="d-none d-xl-table-cell" title="Actual energy from plug API">Energy</th>
-                    <th>Amount Due</th>
-                    <th class="d-none d-lg-table-cell">Credit</th>
-                    <th class="d-none d-md-table-cell">Net Due</th>
-                    <th class="d-none d-md-table-cell">Amount Paid</th>
-                    <th class="d-none d-xl-table-cell">Paid On</th>
-                    <th>Balance</th>
-                    <th class="d-none d-sm-table-cell">Status</th>
-                    <th>Actions</th>
+                    <th>Apartment</th>
+                    <th class="text-center">Tenants</th>
+                    <th class="text-center">Cycles</th>
+                    <th>Time Used</th>
+                    <th class="text-end">Charged</th>
+                    <th class="text-end">Received</th>
+                    <th class="text-end">Balance now</th>
                 </tr>
             </thead>
-            <tbody id="billing-tbody">
-                <tr><td colspan="14" class="text-center text-muted py-3">Loading...</td></tr>
+            <tbody id="apt-tbody">
+                <tr><td colspan="7" class="text-center text-muted py-2">Loading…</td></tr>
             </tbody>
         </table>
     </div>
@@ -173,117 +150,36 @@
     </div>
 </div>
 
-<!-- Payment Modal -->
-<div class="modal fade" id="payModal" tabindex="-1">
-    <div class="modal-dialog modal-sm">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title">Record Payment</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <div id="pay-error" class="alert alert-danger d-none"></div>
-                <input type="hidden" id="pay-user-id" />
-                <input type="hidden" id="pay-month" />
-                <div class="mb-3">
-                    <label class="form-label fw-semibold">Amount Paid (€)</label>
-                    <input id="pay-amount" type="number" min="0" step="0.01" class="form-control" />
-                </div>
-                <div class="mb-2">
-                    <label class="form-label fw-semibold">Notes</label>
-                    <input id="pay-notes" type="text" class="form-control" placeholder="Optional" />
-                </div>
-                <button class="btn btn-sm btn-outline-success w-100 mt-1" onclick="setFullAmount()">
-                    Set to Net Amount Due (after credit)
-                </button>
-            </div>
-            <div class="modal-footer d-flex justify-content-between">
-                <!-- Only shown when a payment already exists for this month. -->
-                <button class="btn btn-outline-danger btn-sm d-none" id="pay-delete"
-                        onclick="deletePayment()">Delete payment</button>
-                <div class="ms-auto d-flex gap-2">
-                    <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button class="btn btn-success" onclick="submitPayment()">Save</button>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Statement Modal -->
-<div class="modal fade" id="stmtModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title" id="stmt-title">Outstanding Statement</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body" id="stmt-body">
-                <div class="text-center text-muted py-3">Loading…</div>
-            </div>
-            <div class="modal-footer">
-                <button class="btn btn-sm btn-outline-secondary" onclick="window.print()">Print</button>
-                <button class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- User History Modal (feature 6) -->
-<div class="modal fade" id="histModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title" id="hist-title">Payment History</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body p-0 table-responsive">
-                <table class="table table-sm table-hover mb-0">
-                    <thead class="table-light">
-                        <tr>
-                            <th>Month</th>
-                            <th class="text-center">Cycles</th>
-                            <th>Time Used</th>
-                            <th>Duration</th>
-                            <th>Energy</th>
-                            <th>Amount Due</th>
-                            <th>Amount Paid</th>
-                            <th>Paid On</th>
-                            <th>Balance</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
-                    <tbody id="hist-tbody">
-                        <tr><td colspan="10" class="text-center text-muted py-3">Loading…</td></tr>
-                    </tbody>
-                </table>
-            </div>
-            <div class="modal-footer">
-                <span id="hist-totals" class="me-auto text-muted small"></span>
-                <button class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-            </div>
-        </div>
-    </div>
-</div>
-
 @section Scripts {
 <script src="~/js/ledger.js" asp-append-version="true"></script>
 <script>
-const payModal  = new bootstrap.Modal(document.getElementById('payModal'));
-const histModal = new bootstrap.Modal(document.getElementById('histModal'));
-const stmtModal = new bootstrap.Modal(document.getElementById('stmtModal'));
 let currentMonth = '@Model.Month';
 let billData = [];
 let aptStatsVisible = true;
 
-function changeMonth(m) {
-    currentMonth = m;
-    loadBilling();
+const eur = v => '€' + Math.abs(v).toFixed(2);
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+const fmtMonth = m => new Date(m + '-02T12:00:00').toLocaleString('default', { month: 'long', year: 'numeric' });
+function fmtDur(hours) {
+    const m = Math.round(hours * 60), h = Math.floor(m / 60);
+    return h > 0 ? `${h}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`;
 }
 
+function changeMonth(m) { currentMonth = m; loadBilling(); }
 function toggleAptStats() {
     aptStatsVisible = !aptStatsVisible;
     document.getElementById('apt-stats-body').style.display = aptStatsVisible ? '' : 'none';
+}
+
+// Balance pill used in the tenant list — the same wording as the account screen.
+function balancePill(b) {
+    if (b >  0.001) return `<span class="badge rounded-pill" style="background:#fdecea;color:#c62828;font-size:.8rem">${eur(b)} owed</span>`;
+    if (b < -0.001) return `<span class="badge rounded-pill" style="background:#e6f4ea;color:#1e7e34;font-size:.8rem">${eur(b)} credit</span>`;
+    return '<span class="badge rounded-pill" style="background:#eef0f4;color:#555;font-size:.8rem">Settled</span>';
+}
+
+function openAccount(userId, name, startWith) {
+    Acct.openAdmin(userId, { name, startWith, onChange: () => { loadBilling(); loadOverdue(); } });
 }
 
 async function loadBilling() {
@@ -291,307 +187,132 @@ async function loadBilling() {
     if (!resp.ok) return;
     billData = await resp.json();
 
-    // Totals
-    const totalDue     = billData.reduce((s, b) => s + b.amountDue, 0);
-    const totalPaid    = billData.reduce((s, b) => s + b.amountPaid, 0);
-    const totalBalance = billData.reduce((s, b) => s + b.balance, 0);
-    const totalHours   = billData.reduce((s, b) => s + b.totalHours, 0);
-    const totalKwh     = billData.reduce((s, b) => s + (b.totalKWh ?? 0), 0);
+    const sum = f => billData.reduce((t, b) => t + f(b), 0);
+    document.querySelectorAll('.sum-month').forEach(e => e.textContent = fmtMonth(currentMonth));
+    document.getElementById('sum-charged').textContent   = eur(sum(b => b.charged));
+    document.getElementById('sum-paid').textContent      = eur(sum(b => b.paid));
+    document.getElementById('sum-owed').textContent      = eur(sum(b => Math.max(0, b.balance)));
+    const owing = billData.filter(b => b.balance > 0.001).length;
+    document.getElementById('sum-owing').textContent     = `${owing} tenant${owing === 1 ? '' : 's'}`;
+    document.getElementById('sum-credit').textContent    = eur(sum(b => Math.max(0, -b.balance)));
+    document.getElementById('sum-hours').textContent     = fmtDur(sum(b => b.totalHours));
+    const kwh = sum(b => b.totalKWh ?? 0);
+    document.getElementById('sum-kwh').textContent       = `${kwh.toFixed(3)} kWh`;
+    document.getElementById('sum-elec-cost').textContent = `€${(kwh * 0.30).toFixed(2)}`;
 
-    document.getElementById('sum-due').textContent       = `€${totalDue.toFixed(2)}`;
-    document.getElementById('sum-paid').textContent      = `€${totalPaid.toFixed(2)}`;
-    document.getElementById('sum-balance').textContent   = `€${Math.max(0, totalBalance).toFixed(2)}`;
-    document.getElementById('sum-hours').textContent     = `${totalHours.toFixed(1)}h`;
-    document.getElementById('sum-kwh').textContent       = `${totalKwh.toFixed(3)} kWh`;
-    document.getElementById('sum-elec-cost').textContent = `€${(totalKwh * 0.30).toFixed(2)}`;
-
-    // Apartment breakdown (feature 3)
     renderAptStats();
 
-    // Billing table
-    const tbody = document.getElementById('billing-tbody');
+    const list = document.getElementById('tenant-list');
     if (!billData.length) {
-        tbody.innerHTML = '<tr><td colspan="11" class="text-center text-muted py-3">No users found</td></tr>';
+        list.innerHTML = '<div class="list-group-item text-center text-muted py-3">No tenants</div>';
         return;
     }
-
-    tbody.innerHTML = billData.map(b => {
-        const actualMin  = Math.round(b.totalHours * 60);
-        const hh = Math.floor(actualMin / 60), mm = actualMin % 60;
-        const durLabel = hh > 0 ? `${hh}h ${mm}m` : `${mm}m`;
-        const paidOn  = b.paidAt ? new Date(b.paidAt).toLocaleDateString('default', { day:'2-digit', month:'short', year:'numeric' }) : '—';
-        const credit  = b.availableCredit ?? 0;
-        const netDue  = Math.max(0, Math.round((b.amountDue - credit) * 100) / 100);
-        const creditCell = credit > 0.001
-            ? `<span class="text-success fw-semibold">+€${credit.toFixed(2)}</span>`
-            : '<span class="text-muted">—</span>';
-        const netDueCell = netDue > 0.001
-            ? `<span class="text-danger fw-semibold">€${netDue.toFixed(2)}</span>`
-            : `<span class="text-success">€0.00</span>`;
-        return `<tr>
-            <td class="d-none d-md-table-cell"><span class="badge-apt px-2 py-1">${esc(b.apartment || '—')}</span></td>
-            <td>
-                <a href="#" class="text-decoration-none" onclick="openHistory(${b.userId},'${esc(b.username)}');return false;">
-                    ${esc(b.username)}
-                </a>
-            </td>
-            <td class="text-center d-none d-lg-table-cell">${b.cycleCount}</td>
-            <td class="text-muted d-none d-xl-table-cell">${actualMin}min</td>
-            <td class="text-muted d-none d-lg-table-cell">${durLabel}</td>
-            <td class="text-success fw-semibold d-none d-xl-table-cell" title="Device-measured energy">${b.totalKWh > 0 ? b.totalKWh.toFixed(3) + ' kWh' : '<span class="text-muted">—</span>'}</td>
-            <td>€${b.amountDue.toFixed(2)}</td>
-            <td class="d-none d-lg-table-cell">${creditCell}</td>
-            <td class="d-none d-md-table-cell">${netDueCell}</td>
-            <td class="d-none d-md-table-cell">€${b.amountPaid.toFixed(2)}</td>
-            <td class="text-muted small d-none d-xl-table-cell">${paidOn}</td>
-            <td>${fmtBalance(b.balance)}</td>
-            <td class="d-none d-sm-table-cell">${fmtBadge(b)}</td>
-            <td class="text-nowrap">
-                <button class="btn btn-sm btn-outline-success me-1"
-                    onclick="openPay(${b.userId},'${esc(b.username)}',${b.amountDue},${b.amountPaid},'${esc(b.notes||'')}',${credit})">
-                    Record Payment
-                </button>
-                <button class="btn btn-sm btn-outline-secondary"
-                    onclick="openStatement(${b.userId},'${esc(b.username)}','${esc(b.apartment||'')}')">
-                    Statement
-                </button>
-            </td>
-        </tr>`;
+    list.innerHTML = billData.map(b => {
+        const usage = b.cycleCount
+            ? `${b.cycleCount} cycle${b.cycleCount === 1 ? '' : 's'} · ${fmtDur(b.totalHours)}${b.totalKWh > 0 ? ' · ' + b.totalKWh.toFixed(2) + ' kWh' : ''}`
+            : 'No cycles this month';
+        const overdue = b.overdue > 0.001
+            ? `<span class="badge bg-danger-subtle text-danger-emphasis ms-1">${eur(b.overdue)} overdue</span>` : '';
+        const moved = b.isArchived ? '<span class="badge bg-secondary ms-1">moved out</span>' : '';
+        return `
+        <div class="list-group-item py-3" style="${b.isArchived ? 'background:#fafafa' : ''}">
+            <div class="d-flex align-items-center gap-3 flex-wrap">
+                <div class="flex-grow-1" style="min-width:12rem">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <span class="badge-apt px-2 py-1">${esc(b.apartment || '—')}</span>
+                        <a href="#" class="fw-semibold text-decoration-none text-body" data-open="${b.userId}">${esc(b.username)}</a>
+                        ${moved}
+                    </div>
+                    <div class="text-muted small mt-1">${usage}</div>
+                </div>
+                <div class="text-end small" style="min-width:9rem;font-variant-numeric:tabular-nums">
+                    <div>Charged <strong>${eur(b.charged)}</strong></div>
+                    <div class="text-success">Received <strong>${eur(b.paid)}</strong></div>
+                </div>
+                <div class="text-end" style="min-width:9.5rem">
+                    ${balancePill(b.balance)}${overdue}
+                    <div class="text-muted" style="font-size:.7rem">balance today</div>
+                </div>
+                <div class="d-flex gap-1">
+                    <button class="btn btn-sm btn-success" data-pay="${b.userId}">Record payment</button>
+                    <button class="btn btn-sm btn-outline-secondary" data-open="${b.userId}">Account</button>
+                </div>
+            </div>
+        </div>`;
     }).join('');
 }
 
+// One delegated handler for every row button, so names never go through inline JS.
+document.getElementById('tenant-list').addEventListener('click', ev => {
+    const el = ev.target.closest('[data-open],[data-pay]');
+    if (!el) return;
+    ev.preventDefault();
+    const id = +(el.dataset.open || el.dataset.pay);
+    const b  = billData.find(x => x.userId === id);
+    openAccount(id, b?.username, el.dataset.pay ? 'pay' : null);
+});
+
 function renderAptStats() {
-    // Group by apartment
     const apts = {};
     for (const b of billData) {
         const apt = b.apartment || '—';
-        if (!apts[apt]) apts[apt] = { users: 0, cycles: 0, hours: 0, due: 0, paid: 0 };
-        apts[apt].users++;
-        apts[apt].cycles += b.cycleCount;
-        apts[apt].hours  += b.totalHours;
-        apts[apt].due    += b.amountDue;
-        apts[apt].paid   += b.amountPaid;
+        apts[apt] ??= { users: 0, cycles: 0, hours: 0, charged: 0, paid: 0, balance: 0 };
+        const a = apts[apt];
+        a.users++; a.cycles += b.cycleCount; a.hours += b.totalHours;
+        a.charged += b.charged; a.paid += b.paid; a.balance += b.balance;
     }
     const tbody = document.getElementById('apt-tbody');
-    const entries = Object.entries(apts);
-    if (!entries.length) {
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-2">No data</td></tr>';
-        return;
-    }
-    tbody.innerHTML = entries.map(([apt, s]) => {
-        return `<tr>
+    const entries = Object.entries(apts).sort(([x], [y]) => x.localeCompare(y));
+    tbody.innerHTML = entries.length ? entries.map(([apt, a]) => `<tr>
             <td><span class="badge-apt px-2 py-1">${esc(apt)}</span></td>
-            <td class="text-center">${s.users}</td>
-            <td class="text-center">${s.cycles}</td>
-            <td>${Math.round(s.hours * 60)}min</td>
-            <td>€${s.due.toFixed(2)}</td>
-            <td>€${s.paid.toFixed(2)}</td>
-            <td>${fmtBalance(s.due - s.paid)}</td>
-        </tr>`;
-    }).join('');
+            <td class="text-center">${a.users}</td>
+            <td class="text-center">${a.cycles}</td>
+            <td>${fmtDur(a.hours)}</td>
+            <td class="text-end">${eur(a.charged)}</td>
+            <td class="text-end text-success">${eur(a.paid)}</td>
+            <td class="text-end">${balancePill(a.balance)}</td>
+        </tr>`).join('')
+        : '<tr><td colspan="7" class="text-center text-muted py-2">No data</td></tr>';
 }
 
-// Feature 4 — CSV export
 function exportCsv() {
-    const monthLabel = currentMonth;
-    const header = ['Apartment','Username','Cycles','Duration','Energy (kWh)','Amount Due (EUR)','Amount Paid (EUR)','Balance (EUR)','Status'];
-    const rows = billData.map(b => {
-        const status = b.fullyPaid ? 'Paid' : b.amountPaid > 0 ? 'Partial' : b.amountDue > 0 ? 'Unpaid' : 'No Usage';
-        return [
-            b.apartment || '',
-            b.username,
-            b.cycleCount,
-            (() => { const m = Math.round(b.totalHours * 60); const h = Math.floor(m/60); return h > 0 ? `${h}h ${m%60}m` : `${m}m`; })(),
-            (b.totalKWh ?? 0).toFixed(3),
-            b.amountDue.toFixed(2),
-            b.amountPaid.toFixed(2),
-            (Math.round(b.balance * 100) / 100).toFixed(2),
-            status
-        ];
-    });
+    const header = ['Apartment','Username','Moved out','Cycles','Duration','Energy (kWh)',
+                    'Opening balance (EUR)','Charged (EUR)','Received (EUR)','Closing balance (EUR)','Balance today (EUR)','Overdue today (EUR)'];
+    const rows = billData.map(b => [
+        b.apartment || '', b.username, b.isArchived ? 'yes' : '', b.cycleCount, fmtDur(b.totalHours),
+        (b.totalKWh ?? 0).toFixed(3), b.openingBalance.toFixed(2), b.charged.toFixed(2), b.paid.toFixed(2),
+        b.closingBalance.toFixed(2), b.balance.toFixed(2), b.overdue.toFixed(2)
+    ]);
     const csv = [header, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\r\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href     = url;
-    a.download = `billing-${monthLabel}.csv`;
-    a.click();
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `billing-${currentMonth}.csv`; a.click();
     URL.revokeObjectURL(url);
 }
 
-// Feature 2 — overdue banner
+// Tenants whose charges from before this month are still unpaid. Payments settle the
+// oldest charges first, so a tenant in overall credit is never listed here.
 async function loadOverdue() {
     try {
         const overdue = await (await fetch('/api/admin/billing/outstanding')).json();
         const banner  = document.getElementById('overdue-banner');
-        if (!overdue.length) { banner.classList.add('d-none'); return; }
-
-        // Group by user
-        const byUser = {};
-        for (const o of overdue) {
-            if (!byUser[o.username]) byUser[o.username] = { apartment: o.apartment, total: 0, months: [] };
-            byUser[o.username].total  += o.balance;
-            byUser[o.username].months.push(o.month);
-        }
-        const items = Object.entries(byUser).map(([name, v]) =>
-            `<span class="me-3"><strong>${esc(name)}</strong> <span class="badge-apt px-1">${esc(v.apartment||'—')}</span> — €${v.total.toFixed(2)} overdue (${v.months.join(', ')})</span>`
-        ).join('');
-
+        if (!overdue.length) { banner.className = 'd-none mb-3'; return; }
+        const total = overdue.reduce((t, a) => t + a.overdue, 0);
         banner.className = 'alert alert-warning mb-3 d-flex align-items-start gap-2';
         banner.innerHTML = `
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:2px">
                 <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
             </svg>
-            <div><strong>Overdue Payments</strong><br><span class="small">${items}</span></div>`;
+            <div><strong>${eur(total)} overdue</strong> <span class="small">— charges from before this month not yet paid</span><br>
+            <span class="small">${overdue.map(a =>
+                `<a href="#" class="me-3 link-dark" data-overdue="${a.userId}"><strong>${esc(a.username)}</strong>
+                 <span class="badge-apt px-1">${esc(a.apartment || '—')}</span> ${eur(a.overdue)}</a>`).join('')}</span></div>`;
+        banner.querySelectorAll('[data-overdue]').forEach(el => el.onclick = ev => {
+            ev.preventDefault();
+            const a = overdue.find(x => x.userId === +el.dataset.overdue);
+            openAccount(a.userId, a.username);
+        });
     } catch {}
-}
-
-// Feature 6 — user payment history modal
-async function openHistory(userId, username) {
-    document.getElementById('hist-title').textContent = `Payment History — ${username}`;
-    document.getElementById('hist-tbody').innerHTML = '<tr><td colspan="8" class="text-center text-muted py-3">Loading…</td></tr>';
-    document.getElementById('hist-totals').textContent = '';
-    histModal.show();
-    try {
-        const hist = await (await fetch(`/api/admin/users/${userId}/history`)).json();
-        if (!hist.length) {
-            document.getElementById('hist-tbody').innerHTML = '<tr><td colspan="9" class="text-center text-muted py-3">No cycles recorded</td></tr>';
-            return;
-        }
-        let totalDue = 0, totalPaid = 0, totalKwh = 0;
-        document.getElementById('hist-tbody').innerHTML = hist.map(h => {
-            totalDue  += h.amountDue;
-            totalPaid += h.amountPaid;
-            totalKwh  += h.totalKWh ?? 0;
-            const badge = h.fullyPaid
-                ? '<span class="badge bg-success">Paid</span>'
-                : h.amountPaid > 0
-                    ? '<span class="badge bg-warning text-dark">Partial</span>'
-                    : h.amountDue > 0
-                        ? '<span class="badge bg-danger">Unpaid</span>'
-                        : '<span class="badge bg-secondary">No charge</span>';
-            const monthLabel = new Date(h.month + '-02').toLocaleString('default', { month: 'long', year: 'numeric' });
-            const kwh    = (h.totalKWh ?? 0) > 0 ? `${h.totalKWh.toFixed(3)} kWh` : '—';
-            const paidOn = h.paidAt ? new Date(h.paidAt).toLocaleDateString('default', { day:'2-digit', month:'short', year:'numeric' }) : '—';
-            return `<tr>
-                <td class="fw-semibold">${monthLabel}</td>
-                <td class="text-center">${h.cycleCount}</td>
-                <td>${(() => { const m = Math.round(h.totalHours * 60); const hh = Math.floor(m/60); return hh > 0 ? `${hh}h ${m%60}m` : `${m}m`; })()}</td>
-                <td class="text-success">${kwh}</td>
-                <td>€${h.amountDue.toFixed(2)}</td>
-                <td>€${h.amountPaid.toFixed(2)}</td>
-                <td class="text-muted small">${paidOn}</td>
-                <td>${fmtBalance(h.balance)}</td>
-                <td>${fmtBadge(h)}</td>
-            </tr>`;
-        }).join('');
-        const netBalance = Math.round((totalDue - totalPaid) * 100) / 100;
-        const balLabel   = netBalance < -0.001
-            ? `Credit: +€${Math.abs(netBalance).toFixed(2)}`
-            : `Outstanding: €${Math.max(0, netBalance).toFixed(2)}`;
-        document.getElementById('hist-totals').textContent =
-            `Total due: €${totalDue.toFixed(2)} · Paid: €${totalPaid.toFixed(2)} · ${balLabel} · Energy: ${totalKwh.toFixed(3)} kWh`;
-    } catch {
-        document.getElementById('hist-tbody').innerHTML = '<tr><td colspan="10" class="text-center text-danger py-3">Failed to load</td></tr>';
-    }
-}
-
-let _pendingAmountDue = 0;
-let _pendingCredit    = 0;
-function openPay(userId, username, amountDue, amountPaid, notes, credit = 0) {
-    _pendingAmountDue = amountDue;
-    _pendingCredit    = credit;
-    document.getElementById('pay-user-id').value = userId;
-    document.getElementById('pay-month').value   = currentMonth;
-    document.getElementById('pay-amount').value  = amountPaid.toFixed(2);
-    document.getElementById('pay-notes').value   = notes;
-    document.getElementById('pay-error').classList.add('d-none');
-    // Deleting only makes sense when something was actually recorded.
-    document.getElementById('pay-delete').classList.toggle('d-none', !(amountPaid > 0));
-    const netDue = Math.max(0, amountDue - credit);
-    const title  = credit > 0.001
-        ? `Payment – ${username} (€${credit.toFixed(2)} credit available → net €${netDue.toFixed(2)})`
-        : `Payment – ${username}`;
-    document.querySelector('#payModal .modal-title').textContent = title;
-    payModal.show();
-}
-
-function setFullAmount() {
-    const net = Math.max(0, _pendingAmountDue - _pendingCredit);
-    document.getElementById('pay-amount').value = net.toFixed(2);
-}
-
-// Remove a payment that was entered by mistake. Destructive and it changes what the
-// tenant owes, so it confirms with the exact amount first.
-async function deletePayment() {
-    const userId = parseInt(document.getElementById('pay-user-id').value);
-    const month  = document.getElementById('pay-month').value;
-    const errEl  = document.getElementById('pay-error');
-    const amount = parseFloat(document.getElementById('pay-amount').value) || 0;
-
-    if (!confirm('Delete the payment of EUR ' + amount.toFixed(2) + ' for ' + month + '?\n\n'
-               + 'The month goes back to unpaid and the balance is recalculated. '
-               + 'This cannot be undone.')) return;
-
-    const btn = document.getElementById('pay-delete');
-    btn.disabled = true;
-    btn.textContent = 'Deleting...';
-    try {
-        const resp = await fetch('/api/admin/billing/payment/' + userId + '/' + month,
-                                 { method: 'DELETE' });
-        if (resp.ok) {
-            payModal.hide();
-            loadBilling();
-            loadOverdue();
-        } else {
-            const data = await resp.json().catch(() => ({}));
-            showErrPay(errEl, data.error ?? 'Could not delete the payment');
-        }
-    } catch {
-        showErrPay(errEl, 'Connection error');
-    } finally {
-        btn.disabled = false;
-        btn.textContent = 'Delete payment';
-    }
-}
-
-function showErrPay(el, msg) {
-    el.textContent = msg;
-    el.classList.remove('d-none');
-}
-
-async function submitPayment() {
-    const userId     = parseInt(document.getElementById('pay-user-id').value);
-    const month      = document.getElementById('pay-month').value;
-    const amountPaid = parseFloat(document.getElementById('pay-amount').value) || 0;
-    const notes      = document.getElementById('pay-notes').value;
-    const errEl      = document.getElementById('pay-error');
-
-    const resp = await fetch('/api/admin/billing/pay', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, month, amountPaid, notes })
-    });
-
-    if (resp.ok) { payModal.hide(); loadBilling(); loadOverdue(); }
-    else { errEl.textContent = 'Failed to save payment'; errEl.classList.remove('d-none'); }
-}
-
-function esc(s) { return (s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/'/g,"&#39;").replace(/"/g,'&quot;'); }
-
-function fmtBalance(balance) {
-    const b = Math.round(balance * 100) / 100;
-    if (b < -0.001) return `<span class="text-success fw-bold">+€${Math.abs(b).toFixed(2)} credit</span>`;
-    if (b >  0.001) return `<span class="text-danger fw-bold">€${b.toFixed(2)}</span>`;
-    return `<span class="text-success">€0.00</span>`;
-}
-
-function fmtBadge(b) {
-    if (b.amountPaid > b.amountDue + 0.001) return '<span class="badge bg-success">Overpaid</span>';
-    if (b.fullyPaid)   return '<span class="badge bg-success">Paid</span>';
-    if (b.amountPaid > 0) return '<span class="badge bg-warning text-dark">Partial</span>';
-    if (b.amountDue  > 0) return '<span class="badge bg-danger">Unpaid</span>';
-    return '<span class="badge bg-secondary">No Usage</span>';
 }
 
 // ── Manual Cycle ────────────────────────────────────────────────────────────
@@ -609,14 +330,13 @@ async function openManualCycle() {
     document.getElementById('manual-end').value   = fmt(now);
     updateManualDuration();
 
-    // Load users
     const sel = document.getElementById('manual-user');
     sel.innerHTML = '<option>Loading…</option>';
     try {
         const users = await (await fetch('/api/admin/users')).json();
         sel.innerHTML = users
-            .filter(u => !u.isAdmin)
-            .map(u => `<option value="${u.id}">${u.username}${u.apartment ? ' · ' + u.apartment : ''}</option>`)
+            .filter(u => !u.isAdmin && !u.isArchived)
+            .map(u => `<option value="${u.id}">${esc(u.username)}${u.apartment ? ' · ' + esc(u.apartment) : ''}</option>`)
             .join('');
     } catch { sel.innerHTML = '<option>Failed to load</option>'; }
 
@@ -629,11 +349,10 @@ function updateManualDuration() {
     if (!s || !e) return;
     const diffMin = Math.round((new Date(e) - new Date(s)) / 60000);
     if (diffMin <= 0) { document.getElementById('manual-duration').textContent = 'End must be after start'; return; }
-    const blocks = Math.ceil(Math.max(0, (diffMin - 5) / 60));
-    const charge = (blocks * 0.50).toFixed(2);
+    const blocks = diffMin < 5 ? 0 : Math.ceil(Math.max(0, (diffMin - 5) / 60));
     const hh = Math.floor(diffMin / 60), mm = diffMin % 60;
     document.getElementById('manual-duration').textContent =
-        `Duration: ${hh > 0 ? hh + 'h ' : ''}${mm}m → €${charge}`;
+        `Duration: ${hh > 0 ? hh + 'h ' : ''}${mm}m → €${(blocks * 0.50).toFixed(2)}`;
 }
 
 document.getElementById('manual-start').addEventListener('change', updateManualDuration);
@@ -652,21 +371,8 @@ async function submitManualCycle() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: parseInt(userId), machine, startTime: new Date(start).toISOString(), endTime: new Date(end).toISOString() })
     });
-    if (resp.ok) { manualCycleModal.hide(); loadBilling(); }
+    if (resp.ok) { manualCycleModal.hide(); loadBilling(); loadOverdue(); }
     else { errEl.textContent = (await resp.json()).error ?? 'Failed'; errEl.classList.remove('d-none'); }
-}
-
-async function openStatement(userId, username, apartment) {
-    document.getElementById('stmt-title').textContent = `Statement — ${username} (${apartment || '—'})`;
-    document.getElementById('stmt-body').innerHTML = '<div class="text-center text-muted py-3">Loading…</div>';
-    stmtModal.show();
-    try {
-        const rows = await (await fetch(`/api/admin/users/${userId}/ledger`)).json();
-        renderLedgerInto(document.getElementById('stmt-body'), rows, { forTenant: false });
-    } catch {
-        document.getElementById('stmt-body').innerHTML =
-            '<div class="text-center text-danger py-3">Failed to load</div>';
-    }
 }
 
 loadBilling();

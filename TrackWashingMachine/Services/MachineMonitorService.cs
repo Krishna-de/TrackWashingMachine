@@ -72,8 +72,6 @@ public class MachineMonitorService : BackgroundService
     private const    int    PollSeconds        = 5;
     private const    int    PollMs             = PollSeconds * 1_000;
     private const    int    MaxCycleHours      = 4;      // stuck-cycle guard
-    private const    int    BillingGraceMin    = 5;      // cycles ≤ 5 min are free
-    private const    double BlockCostEur       = 0.50;   // €0.50 per 60-min block (ceiling)
     private int             _idleSeconds;
 
     // ── Live state (read by UI via /api/machines/status) ──────────────────
@@ -505,7 +503,7 @@ public class MachineMonitorService : BackgroundService
                 cooldown_sec = Math.Round((now - billedEnd).TotalSeconds, 0),
                 duration_min = durationMin, energy_kwh = Math.Round(usedKWh, 4),
                 amount_due = CalculateCharge(durationMin),
-                billable = durationMin >= BillingGraceMin
+                billable = durationMin >= BillingRules.GraceMinutes
             });
             _logger.LogInformation("{Machine} cycle DONE for {User}. Energy={KWh:F4} kWh.", MachineName, _currentUsername, usedKWh);
             FlushPowerLog();
@@ -606,7 +604,7 @@ public class MachineMonitorService : BackgroundService
 
     /// <summary>€0.50 per 60-min block, ceiling per cycle; cycles ≤ 5 min are free.</summary>
     private static double CalculateCharge(double durationMin)
-        => Math.Round((int)Math.Ceiling(Math.Max(0.0, (durationMin - BillingGraceMin) / 60.0)) * BlockCostEur, 2);
+        => BillingRules.ChargeFor(durationMin);
 
     private void ClearCycleFields()
     {

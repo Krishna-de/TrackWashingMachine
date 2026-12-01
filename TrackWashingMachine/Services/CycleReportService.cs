@@ -33,8 +33,7 @@ public sealed class CycleReportService
     }
 
     /// <summary>Billing rule: EUR 0.50 per started hour, first 5 minutes free.</summary>
-    private static double Charge(double minutes) =>
-        minutes < 5 ? 0 : Math.Ceiling(Math.Max(0, (minutes - 5) / 60.0)) * 0.50;
+    private static double Charge(double minutes) => BillingRules.ChargeFor(minutes);
 
     private static string Esc(string? s) => TelegramClient.Esc(s);
 
@@ -53,7 +52,7 @@ public sealed class CycleReportService
 
             var gone  = CycleReportRepository.CycleGone(rep);
             var trace = gone ? null : _power.Load(rep.MachineType, rep.StartTime!.Value);
-            var mc    = gone ? null : await repo.GetMonthContextAsync(rep.RecordId);
+            var mc    = gone ? null : await repo.GetAccountContextAsync(rep.RecordId);
 
             await _tg.SendToAdminAsync(Render(rep, trace, mc), Buttons(rep), ct);
 
@@ -71,7 +70,7 @@ public sealed class CycleReportService
     }
 
     private string Render(CycleReport rep, PowerTrace? trace,
-                          CycleReportRepository.MonthContext? mc = null)
+                          CycleReportRepository.AccountContext? mc = null)
     {
         var lines = new List<string> { $"🚩 <b>Cycle report #{rep.Id}</b>" };
 
@@ -114,9 +113,13 @@ public sealed class CycleReportService
 
             if (mc is not null)
             {
-                lines.Add($"\n🧾 {Esc(mc.Month)}: due €{mc.Due:0.00} · paid €{mc.Paid:0.00}");
+                lines.Add(mc.Balance > 0.001
+                    ? $"\n🧾 Account: owes €{mc.Balance:0.00} (charged €{mc.Charged:0.00} · paid €{mc.Paid:0.00})"
+                    : mc.Balance < -0.001
+                        ? $"\n🧾 Account: €{-mc.Balance:0.00} in credit"
+                        : "\n🧾 Account: settled");
                 if (mc.AlreadySettled)
-                    lines.Add("⚠️ <i>This month is already settled — reducing it creates a credit, not a refund.</i>");
+                    lines.Add("⚠️ <i>Tenant has nothing outstanding — reducing this cycle creates a credit, not a refund.</i>");
             }
         }
 
@@ -173,7 +176,7 @@ public sealed class CycleReportService
         {
             case "del":
             {
-                var mc = await repo.GetMonthContextAsync(rep.RecordId);
+                var mc = await repo.GetAccountContextAsync(rep.RecordId);
                 return new ActionResult(
                     "Confirm deletion",
                     Render(rep, null, mc) + $"\n\n⚠️ <b>Delete cycle #{rep.RecordId} permanently?</b>\nThis cannot be undone.",

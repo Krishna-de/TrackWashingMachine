@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
 using Serilog;
 using TrackWashingMachine.Data;
+using TrackWashingMachine.Models;
 using TrackWashingMachine.Services;
 
 Log.Logger = new LoggerConfiguration()
@@ -317,18 +318,6 @@ app.MapPost("/api/admin/users/{id:int}/unarchive", async (int id, UserRepository
     return Results.Ok();
 }).RequireAuthorization("AdminOnly");
 
-app.MapGet("/api/admin/users/{id:int}/outstanding", async (int id, PaymentRepository payments) =>
-    Results.Ok(await payments.GetUserOutstandingAsync(id))
-).RequireAuthorization("AdminOnly");
-
-app.MapPost("/api/admin/users/{id:int}/settle", async (int id, HttpContext ctx, PaymentRepository payments) =>
-{
-    var body = await ctx.Request.ReadFromJsonAsync<SettleRequest>();
-    if (body is null || body.Amount < 0) return Results.BadRequest();
-    await payments.SettleUserDebtsAsync(id, body.Amount, body.Notes ?? "");
-    return Results.Ok();
-}).RequireAuthorization("AdminOnly");
-
 app.MapDelete("/api/admin/users/{id:int}", async (int id, HttpContext ctx, UserRepository users) =>
 {
     var selfId = int.Parse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -339,144 +328,122 @@ app.MapDelete("/api/admin/users/{id:int}", async (int id, HttpContext ctx, UserR
 
 // ── Admin: Billing ─────────────────────────────────────────────────────────
 
+// A tenant's account is every cycle charge minus every payment and correction. Each
+// payment or correction is its own entry; nothing is stored per month, so every screen
+// below derives the same balance.
+
+// Literal routes (/balances, /outstanding, /apt-summary) win over {month} in routing.
 app.MapGet("/api/admin/billing/{month}", async (string month, PaymentRepository payments) =>
-    Results.Ok(await payments.GetMonthlyBillsAsync(month))
+    System.Text.RegularExpressions.Regex.IsMatch(month, @"^\d{4}-(0[1-9]|1[0-2])$")
+        ? Results.Ok(await payments.GetMonthlyBillsAsync(month))
+        : Results.BadRequest(new { error = "Month must be yyyy-MM" })
 ).RequireAuthorization("AdminOnly");
 
-app.MapPost("/api/admin/billing/pay", async (PaymentRepository payments, PayRequest req) =>
-{
-    await payments.UpsertPaymentAsync(req.UserId, req.Month, req.AmountPaid, req.Notes ?? "");
-    return Results.Ok();
-}).RequireAuthorization("AdminOnly");
-
-// Remove a mis-entered payment. Destructive and changes what the tenant owes, so the
-// amount removed is logged.
-app.MapDelete("/api/admin/billing/payment/{userId:int}/{month}", async (
-    int userId, string month, PaymentRepository payments, ILogger<Program> log) =>
-{
-    if (!System.Text.RegularExpressions.Regex.IsMatch(month, @"^\d{4}-\d{2}$"))
-        return Results.BadRequest(new { error = "Month must be yyyy-MM" });
-
-    var existing = await payments.GetUserMonthlyBillAsync(userId, month);
-    var removed  = await payments.DeletePaymentAsync(userId, month);
-    if (!removed) return Results.NotFound(new { error = "No payment recorded for that month" });
-
-    log.LogWarning("Payment deleted by admin: user {UserId} {Month} (was EUR {Amount:0.00})",
-                   userId, month, existing?.AmountPaid ?? 0);
-    return Results.Ok(new { message = $"Payment for {month} removed", wasAmount = existing?.AmountPaid ?? 0 });
-}).RequireAuthorization("AdminOnly");
-
-app.MapGet("/api/admin/billing/outstanding", async (PaymentRepository payments) =>
-    Results.Ok(await payments.GetOutstandingAsync())
-).RequireAuthorization("AdminOnly");
-
-// Cumulative lifetime position per user: credits net against debts.
+// Every tenant's account position, moved-out tenants included.
 app.MapGet("/api/admin/billing/balances", async (PaymentRepository payments) =>
-{
-    var balances = await payments.GetUserBalancesAsync();
-    return Results.Ok(balances.Select(b => new
-    {
-        b.UserId, b.Username, b.Apartment, b.IsArchived,
-        b.TotalDue, b.TotalPaid, b.Net, b.Owed, b.Credit,
-        months = b.Months.Select(m => new
-        {
-            m.Month, m.CycleCount, m.AmountDue, m.AmountPaid, m.Balance, m.PaidAt
-        })
-    }));
-}).RequireAuthorization("AdminOnly");
+    Results.Ok(await payments.GetAccountsAsync())
+).RequireAuthorization("AdminOnly");
 
-// Per-apartment rollup. Derived from the same cumulative ledger as /balances so the
-// two views can never disagree.
+// Tenants with charges from before this month still unpaid.
+app.MapGet("/api/admin/billing/outstanding", async (PaymentRepository payments) =>
+    Results.Ok((await payments.GetAccountsAsync()).Where(a => a.Overdue > 0.001))
+).RequireAuthorization("AdminOnly");
+
+// Per-apartment rollup of the same accounts. Balance positive = owed, as everywhere else.
 app.MapGet("/api/admin/billing/apt-summary", async (PaymentRepository payments) =>
 {
-    var balances = await payments.GetUserBalancesAsync();
-    var rows = balances
-        .GroupBy(b => string.IsNullOrWhiteSpace(b.Apartment) ? "—" : b.Apartment)
+    var rows = (await payments.GetAccountsAsync())
+        .GroupBy(a => string.IsNullOrWhiteSpace(a.Apartment) ? "—" : a.Apartment)
         .OrderBy(g => g.Key)
-        .Select(g =>
+        .Select(g => new
         {
-            var due  = Math.Round(g.Sum(b => b.TotalDue),  2);
-            var paid = Math.Round(g.Sum(b => b.TotalPaid), 2);
-            return new
-            {
-                apartment = g.Key,
-                totalDue  = due,
-                totalPaid = paid,
-                net       = Math.Round(paid - due, 2)   // positive = credit, negative = owed
-            };
+            apartment    = g.Key,
+            totalCharged = Math.Round(g.Sum(a => a.TotalCharged), 2),
+            totalPaid    = Math.Round(g.Sum(a => a.TotalPaid), 2),
+            balance      = Math.Round(g.Sum(a => a.Balance), 2)
         });
     return Results.Ok(rows);
 }).RequireAuthorization("AdminOnly");
 
-app.MapGet("/api/admin/users/{id:int}/history", async (int id, PaymentRepository payments) =>
-    Results.Ok(await payments.GetUserFullHistoryAsync(id))
+// One tenant's account: balance summary plus the full bank-style statement.
+app.MapGet("/api/admin/users/{id:int}/account", async (int id, PaymentRepository payments) =>
+    await payments.GetAccountViewAsync(id) is { } view ? Results.Ok(view) : Results.NotFound()
 ).RequireAuthorization("AdminOnly");
 
-// Builds one tenant's statement rows: month ledger plus a washer/dryer cycle split.
-// Shared by the admin view and the tenant's own view so both always agree.
-static async Task<IEnumerable<object>> BuildStatementAsync(int userId, SqliteDb db, PaymentRepository payments)
+// The signed-in tenant's own account — scoped by their claim, never by a route
+// parameter, so nobody can read someone else's statement.
+app.MapGet("/api/my/account", async (HttpContext ctx, PaymentRepository payments) =>
 {
-    var history = await payments.GetUserFullHistoryAsync(userId);
+    var userId = int.Parse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    return await payments.GetAccountViewAsync(userId) is { } view ? Results.Ok(view) : Results.NotFound();
+}).RequireAuthorization();
 
-    // Per-month machine breakdown
-    using var conn = db.GetConnection();
-    await conn.OpenAsync();
-    var cmd = conn.CreateCommand();
-    cmd.CommandText = """
-        SELECT substr(StartTime,1,7) AS Month, MachineType, COUNT(*) AS Cycles
-        FROM ConsumptionRecords
-        WHERE UserId = $uid AND EndTime IS NOT NULL
-          AND (julianday(EndTime)-julianday(StartTime))*1440 >= 5
-        GROUP BY Month, MachineType
-    """;
-    cmd.Parameters.AddWithValue("$uid", userId);
-    using var r = await cmd.ExecuteReaderAsync();
-    var machines = new Dictionary<string, (int Washer, int Dryer)>();
-    while (await r.ReadAsync())
+// Record a payment (money received) or a correction (balance change with a reason).
+app.MapPost("/api/admin/users/{id:int}/entries", async (
+    int id, EntryRequest req, PaymentRepository payments, UserRepository users, ILogger<Program> log) =>
+{
+    var user = await users.GetByIdAsync(id);
+    if (user is null || user.IsAdmin) return Results.NotFound(new { error = "Tenant not found" });
+
+    var kind   = (req.Kind ?? EntryKinds.Payment).Trim().ToLowerInvariant();
+    var notes  = (req.Notes ?? "").Trim();
+    var amount = Math.Round(req.Amount, 2);
+
+    if (notes.Length > 200)
+        return Results.BadRequest(new { error = "Note is too long (max 200 characters)" });
+    if (!double.IsFinite(amount) || Math.Abs(amount) > 1000)
+        return Results.BadRequest(new { error = "Amount must be between -1000 and 1000" });
+
+    switch (kind)
     {
-        var mo   = r.GetString(0);
-        var type = r.GetString(1);
-        var cnt  = r.GetInt32(2);
-        machines.TryAdd(mo, (0, 0));
-        var cur = machines[mo];
-        machines[mo] = type == "Dryer" ? (cur.Washer, cur.Dryer + cnt) : (cur.Washer + cnt, cur.Dryer);
+        case EntryKinds.Payment:
+            if (amount <= 0)
+                return Results.BadRequest(new { error = "A payment must be more than €0. To take money off an account, delete the wrong entry or add a correction." });
+            break;
+        case EntryKinds.Correction:
+            if (amount == 0)
+                return Results.BadRequest(new { error = "A correction cannot be €0" });
+            if (notes.Length == 0)
+                return Results.BadRequest(new { error = "A correction needs a reason — it is shown to the tenant" });
+            break;
+        default:
+            return Results.BadRequest(new { error = "Kind must be 'payment' or 'correction'" });
     }
 
-    return history.Select(h =>
+    // When the money changed hands. Defaults to now; a past date is allowed (cash handed
+    // over last week), a future one is not. One day of slack covers the admin being ahead
+    // of UTC.
+    var paidAt = DateTime.UtcNow;
+    if (!string.IsNullOrWhiteSpace(req.Date))
     {
-        machines.TryGetValue(h.Month, out var mc);
-        return (object)new
-        {
-            h.Month, h.CycleCount, h.TotalHours, h.TotalKWh,
-            h.AmountDue, h.AmountPaid, h.Balance, h.FullyPaid, h.Notes, h.PaidAt,
-            washerCycles = mc.Washer,
-            dryerCycles  = mc.Dryer
-        };
-    }).ToList();
-}
+        if (!DateOnly.TryParseExact(req.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
+            return Results.BadRequest(new { error = "Date must be yyyy-MM-dd" });
+        var today = DateOnly.FromDateTime(paidAt);
+        if (d > today.AddDays(1))
+            return Results.BadRequest(new { error = "Date cannot be in the future" });
+        if (d < today)
+            paidAt = d.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc);
+    }
 
-app.MapGet("/api/admin/users/{id:int}/statement", async (int id, SqliteDb db, PaymentRepository payments) =>
-    Results.Ok(await BuildStatementAsync(id, db, payments))
-).RequireAuthorization("AdminOnly");
+    var entryId = await payments.AddEntryAsync(id, kind, amount, paidAt, notes);
+    log.LogInformation("Admin recorded {Kind} #{EntryId} for user {UserId}: EUR {Amount:0.00} ({Notes})",
+                       kind, entryId, id, amount, notes);
+    var account = await payments.GetAccountAsync(id);
+    return Results.Ok(new { entryId, balance = account?.Balance ?? 0 });
+}).RequireAuthorization("AdminOnly");
 
-// Tenant's own statement — same data, scoped to the signed-in user by their claim,
-// never by a route parameter, so nobody can read someone else's ledger.
-app.MapGet("/api/my/statement", async (HttpContext ctx, SqliteDb db, PaymentRepository payments) =>
+// Remove one payment or correction entered by mistake. Every screen recalculates from the
+// remaining entries, and what was removed is logged.
+app.MapDelete("/api/admin/entries/{id:int}", async (int id, PaymentRepository payments, ILogger<Program> log) =>
 {
-    var userId = int.Parse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-    return Results.Ok(await BuildStatementAsync(userId, db, payments));
-}).RequireAuthorization();
+    var removed = await payments.DeleteEntryAsync(id);
+    if (removed is null) return Results.NotFound(new { error = "Entry not found" });
 
-// Bank-statement ledger: every charge and payment as its own line with a running balance.
-app.MapGet("/api/my/ledger", async (HttpContext ctx, PaymentRepository payments) =>
-{
-    var userId = int.Parse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-    return Results.Ok(await payments.GetUserLedgerAsync(userId));
-}).RequireAuthorization();
-
-app.MapGet("/api/admin/users/{id:int}/ledger", async (int id, PaymentRepository payments) =>
-    Results.Ok(await payments.GetUserLedgerAsync(id))
-).RequireAuthorization("AdminOnly");
+    log.LogWarning("Admin deleted {Kind} #{EntryId} for user {UserId}: EUR {Amount:0.00} dated {PaidAt:o} ({Notes})",
+                   removed.Kind, removed.Id, removed.UserId, removed.Amount, removed.PaidAt, removed.Notes);
+    var account = await payments.GetAccountAsync(removed.UserId);
+    return Results.Ok(new { removed, balance = account?.Balance ?? 0 });
+}).RequireAuthorization("AdminOnly");
 
 // Bundle every power-sample CSV still on disk into one zip. Streamed from a temp file
 // rather than built in memory: the Pi has under 1 GB of RAM and this grows with retention.
@@ -666,18 +633,6 @@ app.MapGet("/api/admin/powerlogs/info", () =>
 }).RequireAuthorization("AdminOnly");
 
 // ── Consumption ────────────────────────────────────────────────────────────
-
-app.MapGet("/api/billing/my/{month}", async (HttpContext ctx, PaymentRepository payments, string month) =>
-{
-    var userId = int.Parse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-    return Results.Ok(await payments.GetUserMonthlyBillAsync(userId, month));
-}).RequireAuthorization();
-
-app.MapGet("/api/billing/my/history", async (HttpContext ctx, PaymentRepository payments) =>
-{
-    var userId = int.Parse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-    return Results.Ok(await payments.GetUserFullHistoryAsync(userId));
-}).RequireAuthorization();
 
 // ── Cycle reports ──────────────────────────────────────────────────────────
 
@@ -938,20 +893,19 @@ app.MapGet("/api/admin/energy-comparison", async (
 }).RequireAuthorization("AdminOnly");
 
 // ── Admin: Financial summary (all-time kWh, billed, collected) ────────────
-app.MapGet("/api/admin/financial-summary", async (SqliteDb db) =>
+app.MapGet("/api/admin/financial-summary", async (SqliteDb db, PaymentRepository payments) =>
 {
     using var conn = db.GetConnection();
     await conn.OpenAsync();
 
     var cmd = conn.CreateCommand();
-    cmd.CommandText = """
+    cmd.CommandText = $"""
         SELECT
-            COALESCE(SUM(c.EnergyUsedKWh), 0)  AS TotalKwh,
-            COALESCE(SUM(CEIL(MAX(0.0,((julianday(c.EndTime)-julianday(c.StartTime))*1440-5)/60.0))*0.50), 0) AS TotalBilled
+            COALESCE(SUM(c.EnergyUsedKWh), 0)                AS TotalKwh,
+            COALESCE(SUM({BillingRules.ChargeSql("c")}), 0) AS TotalBilled
         FROM ConsumptionRecords c
         JOIN Users u ON u.Id = c.UserId
-        WHERE c.EndTime IS NOT NULL AND u.IsAdmin = 0
-          AND (julianday(c.EndTime)-julianday(c.StartTime))*1440 >= 5
+        WHERE u.IsAdmin = 0 AND {BillingRules.BillableSql("c")}
     """;
     using var r1 = await cmd.ExecuteReaderAsync();
     await r1.ReadAsync();
@@ -959,9 +913,7 @@ app.MapGet("/api/admin/financial-summary", async (SqliteDb db) =>
     var totalBilled = Math.Round(r1.GetDouble(1), 2);
     await r1.CloseAsync();
 
-    var cmd2 = conn.CreateCommand();
-    cmd2.CommandText = "SELECT COALESCE(SUM(AmountPaid), 0) FROM Payments";
-    var totalCollected = Math.Round((double)(await cmd2.ExecuteScalarAsync() ?? 0.0), 2);
+    var totalCollected = await payments.GetTotalCollectedAsync();
 
     return Results.Ok(new
     {
@@ -1011,10 +963,9 @@ app.Run();
 record LoginRequest(string Username, string Password);
 record CreateUserRequest(string Username, string Password, string? Apartment, bool IsAdmin);
 record UpdateUserRequest(string? Username, string? Apartment, bool IsAdmin, string? NewPassword);
-record PayRequest(int UserId, string Month, double AmountPaid, string? Notes);
 record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 record ManualCycleRequest(int UserId, string Machine, DateTime StartTime, DateTime EndTime);
-record SettleRequest(double Amount, string? Notes);
+record EntryRequest(string? Kind, double Amount, string? Date, string? Notes);
 record ReportRequest(string? Comment);
 record AnnouncementRequest(string? Title, string? Body);
 record ActiveRequest(bool Active);

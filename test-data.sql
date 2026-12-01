@@ -1,13 +1,14 @@
--- Test data for "test" user to demo total outstanding balance feature.
+-- Test data for "test" user to demo the account balance.
 -- Login: test / admin123
 --
 -- Expected result:
---   Mar 2026: €2.00 due, fully paid     -> NOT shown in outstanding
---   Apr 2026: €4.00 due, €1.50 paid     -> €2.50 outstanding
---   May 2026: €2.50 due, €0.00 paid     -> €2.50 outstanding
---   Jun 2026: €2.00 due, €0.00 paid     -> €2.00 outstanding
---   TOTAL OUTSTANDING: €7.00  (Apr €2.50 + May €2.50 + Jun €2.00)
+--   Mar 2026: €2.00 charged, €2.00 paid
+--   Apr 2026: €4.00 charged, €1.50 paid
+--   May 2026: €2.50 charged
+--   Jun 2026: €2.00 charged
+--   ACCOUNT BALANCE: €7.00 owed  (€10.50 charged − €3.50 paid)
 --
+-- Needs schema v11 (PaymentEntries): start the app once on the database first.
 -- Run on Pi:
 --   sqlite3 /opt/trackwashingmachine/washer.db < test-data.sql
 
@@ -28,8 +29,8 @@ SELECT Id, '2026-03-18T14:00:00Z', '2026-03-18T16:00:00Z', 0.48, 'Dryer'
 FROM Users WHERE Username = 'test';
 
 -- Paid in full (€2.00)
-INSERT OR REPLACE INTO Payments (UserId, Month, AmountPaid, PaidAt, Notes)
-SELECT Id, '2026-03', 2.00, '2026-03-31T10:00:00Z', 'Paid in full'
+INSERT INTO PaymentEntries (UserId, Kind, Amount, PaidAt, Notes, CreatedAt)
+SELECT Id, 'payment', 2.00, '2026-03-31T10:00:00Z', 'Paid in full', '2026-03-31T10:00:00Z'
 FROM Users WHERE Username = 'test';
 
 -- ── April 2026: 3 cycles, partially paid ──────────────────────────────────
@@ -50,8 +51,8 @@ SELECT Id, '2026-04-22T15:00:00Z', '2026-04-22T17:00:00Z', 0.53, 'Washer'
 FROM Users WHERE Username = 'test';
 
 -- Partially paid €1.50 → outstanding €2.50
-INSERT OR REPLACE INTO Payments (UserId, Month, AmountPaid, PaidAt, Notes)
-SELECT Id, '2026-04', 1.50, '2026-04-30T10:00:00Z', 'Partial payment'
+INSERT INTO PaymentEntries (UserId, Kind, Amount, PaidAt, Notes, CreatedAt)
+SELECT Id, 'payment', 1.50, '2026-04-30T10:00:00Z', 'Partial payment', '2026-04-30T10:00:00Z'
 FROM Users WHERE Username = 'test';
 
 -- ── May 2026: 2 cycles, unpaid ────────────────────────────────────────────
