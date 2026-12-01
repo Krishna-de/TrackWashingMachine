@@ -5,89 +5,162 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="theme-color" content="#0d47a1" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#ffffff" />
     <title>@ViewData["Title"]</title>
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <style>
+        /* ── Colour scheme: clean & neutral ──
+           White and grey surfaces, one indigo accent. Red and green are kept for money
+           (owed / received), so they always mean the same thing. */
         :root {
-            --washer-500: #1565c0;
-            --washer-400: #1e88e5;
-            --washer-50:  #e3f2fd;
-            --dryer-500:  #c64f00;
-            --dryer-400:  #f57c00;
-            --dryer-50:   #fff3e0;
-            --surface:    #f4f6fb;
+            --ink:        #1e2330;
+            --muted:      #6b7280;
+            --line:       #e6e8ee;
+            --line-soft:  #f1f2f6;
+            --surface:    #f7f8fa;
+            --accent:     #4f46e5;
+            --accent-600: #4338ca;
+            --accent-50:  #eef2ff;
+            --accent-100: #e0e7ff;
+            --owe:        #dc2626;
+            --owe-700:    #b91c1c;
+            --owe-50:     #fee2e2;
+            --credit:     #059669;
+            --credit-700: #047857;
+            --credit-50:  #ecfdf5;
+            --warn-700:   #c2410c;
+            --warn-50:    #fff7ed;
+            --washer-500: #4f46e5;
+            --washer-400: #6366f1;
+            --washer-50:  #eef2ff;
+            --dryer-500:  #b45309;
+            --dryer-400:  #d97706;
+            --dryer-50:   #fffbeb;
             --card-radius: 16px;
+            /* Gmail's "Fixed width" font: the browser's monospace. Listing it twice stops
+               browsers shrinking monospace text to 13px. */
+            --font: monospace, monospace;
+
+            --bs-body-font-family: var(--font);
+            --bs-font-sans-serif:  var(--font);
+            --bs-font-monospace:   var(--font);
+            --bs-body-color:       var(--ink);
+            --bs-body-bg:          var(--surface);
+            --bs-primary:          #4f46e5;
+            --bs-primary-rgb:      79, 70, 229;
+            --bs-success:          #059669;
+            --bs-success-rgb:      5, 150, 105;
+            --bs-danger:           #dc2626;
+            --bs-danger-rgb:       220, 38, 38;
+            --bs-info-rgb:         79, 70, 229;
+            --bs-warning:          #c2410c;
+            --bs-warning-rgb:      194, 65, 12;
+            --bs-link-color:       #4f46e5;
+            --bs-link-color-rgb:   79, 70, 229;
+            --bs-link-hover-color: #4338ca;
+            --bs-link-hover-color-rgb: 67, 56, 202;
+            --bs-border-color:     var(--line);
         }
+
+        .btn-primary {
+            --bs-btn-bg: #4f46e5; --bs-btn-border-color: #4f46e5;
+            --bs-btn-hover-bg: #4338ca; --bs-btn-hover-border-color: #4338ca;
+            --bs-btn-active-bg: #3730a3; --bs-btn-active-border-color: #3730a3;
+            --bs-btn-disabled-bg: #4f46e5; --bs-btn-disabled-border-color: #4f46e5;
+        }
+        .btn-outline-primary {
+            --bs-btn-color: #4f46e5; --bs-btn-border-color: #c7d2fe;
+            --bs-btn-hover-color: #4338ca; --bs-btn-hover-bg: #eef2ff; --bs-btn-hover-border-color: #a5b4fc;
+            --bs-btn-active-color: #3730a3; --bs-btn-active-bg: #e0e7ff; --bs-btn-active-border-color: #a5b4fc;
+        }
+        .btn-success {
+            --bs-btn-bg: #059669; --bs-btn-border-color: #059669;
+            --bs-btn-hover-bg: #047857; --bs-btn-hover-border-color: #047857;
+            --bs-btn-active-bg: #065f46; --bs-btn-active-border-color: #065f46;
+        }
+        .btn-outline-success {
+            --bs-btn-color: #047857; --bs-btn-border-color: #a7f3d0;
+            --bs-btn-hover-color: #047857; --bs-btn-hover-bg: #ecfdf5; --bs-btn-hover-border-color: #6ee7b7;
+            --bs-btn-active-color: #fff; --bs-btn-active-bg: #059669; --bs-btn-active-border-color: #059669;
+        }
+        .btn-outline-secondary {
+            --bs-btn-color: #374151; --bs-btn-border-color: var(--line);
+            --bs-btn-hover-color: #111827; --bs-btn-hover-bg: #f3f4f6; --bs-btn-hover-border-color: #d1d5db;
+        }
+        .form-control:focus, .form-select:focus {
+            border-color: #a5b4fc; box-shadow: 0 0 0 .2rem rgba(79,70,229,.15);
+        }
+        .form-check-input:checked { background-color: #4f46e5; border-color: #4f46e5; }
+        .btn:focus-visible { box-shadow: 0 0 0 .2rem rgba(79,70,229,.25); }
 
         *, *::before, *::after { box-sizing: border-box; }
 
         body {
             background: var(--surface);
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            color: var(--ink);
+            font-family: var(--font);
             padding-bottom: calc(68px + env(safe-area-inset-bottom));
         }
 
         /* ── Navbar ── */
         .navbar {
-            background: linear-gradient(135deg, #0d47a1 0%, #1565c0 100%) !important;
+            background: #fff !important;
+            border-bottom: 1px solid var(--line);
             padding-top: calc(.45rem + env(safe-area-inset-top));
-            box-shadow: 0 2px 12px rgba(13,71,161,.25);
         }
-        .navbar-brand        { color: #fff !important; font-weight: 700; letter-spacing: -.3px; }
-        .nav-link            { color: rgba(255,255,255,.88) !important; font-size: .92rem; }
-        .nav-link:hover      { color: #fff !important; }
-        .navbar-toggler      { border-color: rgba(255,255,255,.35); }
-        .navbar-toggler-icon { filter: invert(1); }
+        .navbar-brand        { color: var(--ink) !important; font-weight: 700; display: inline-flex; align-items: center; gap: .5rem; }
+        .navbar-brand::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+        .nav-link            { color: #4b5563 !important; font-size: .9rem; }
+        .nav-link:hover      { color: var(--accent) !important; }
+        .navbar-toggler      { border-color: var(--line); }
+        .nav-help {
+            color: var(--accent); background: var(--accent-50); border: 1px solid var(--accent-100);
+            border-radius: 50%; width: 30px; height: 30px; display: inline-flex; align-items: center;
+            justify-content: center; text-decoration: none; font-weight: 700; font-size: .9rem; flex-shrink: 0;
+        }
         .dropdown-menu       { border: none; box-shadow: 0 4px 20px rgba(0,0,0,.12); border-radius: 12px; }
 
         /* ── Cards ── */
         .card {
-            border: none;
+            border: 1px solid var(--line);
             border-radius: var(--card-radius);
-            box-shadow: 0 1px 4px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.06);
+            box-shadow: 0 1px 2px rgba(16,24,40,.04);
             overflow: hidden;
         }
         .card-header {
             background: #fff;
-            border-bottom: 1px solid #eef0f4;
+            border-bottom: 1px solid var(--line-soft);
             padding: .85rem 1.1rem;
         }
 
         /* ── Machine cards ── */
         .machine-card { transition: box-shadow .2s, transform .2s; }
-        .machine-card:hover { box-shadow: 0 4px 24px rgba(0,0,0,.12); transform: translateY(-1px); }
+        .machine-card:hover { box-shadow: 0 4px 16px rgba(16,24,40,.08); transform: translateY(-1px); }
 
         /* Washer identity */
-        .machine-card.washer .machine-header {
-            background: linear-gradient(135deg, var(--washer-500) 0%, var(--washer-400) 100%);
-            color: #fff;
+        .machine-card .machine-header {
+            background: #fff;
+            color: var(--ink);
+            border-bottom: 1px solid var(--line-soft);
         }
-        .machine-card.washer .machine-icon-bg {
-            background: rgba(255,255,255,.18);
-        }
+        .machine-card.washer .machine-icon-bg { background: var(--washer-500); color: #fff; }
         .machine-card.washer .start-btn  { background: var(--washer-500); border-color: var(--washer-500); color:#fff; }
         .machine-card.washer .start-btn:hover { background: var(--washer-400); border-color: var(--washer-400); }
         .machine-card.washer .power-bar-fill { background: var(--washer-400); }
         .machine-card.washer .status-chip.available { background: var(--washer-50); color: var(--washer-500); }
 
         /* Dryer identity */
-        .machine-card.dryer .machine-header {
-            background: linear-gradient(135deg, var(--dryer-500) 0%, var(--dryer-400) 100%);
-            color: #fff;
-        }
-        .machine-card.dryer .machine-icon-bg {
-            background: rgba(255,255,255,.18);
-        }
+        .machine-card.dryer .machine-icon-bg { background: var(--dryer-500); color: #fff; }
         .machine-card.dryer .start-btn  { background: var(--dryer-500); border-color: var(--dryer-500); color:#fff; }
         .machine-card.dryer .start-btn:hover { background: var(--dryer-400); border-color: var(--dryer-400); }
         .machine-card.dryer .power-bar-fill { background: var(--dryer-400); }
         .machine-card.dryer .status-chip.available { background: var(--dryer-50); color: var(--dryer-500); }
 
         /* Busy state overrides */
-        .machine-card.busy .machine-header { background: linear-gradient(135deg,#b71c1c,#e53935) !important; }
-        .machine-card.busy { box-shadow: 0 0 0 2px #e53935, 0 4px 20px rgba(229,57,53,.18); }
+        .machine-card.busy .machine-header { background: #fef2f2 !important; }
+        .machine-card.busy .machine-icon-bg { background: var(--owe); }
+        .machine-card.busy { box-shadow: 0 0 0 2px #fecaca, 0 4px 16px rgba(220,38,38,.08); }
 
         /* Machine header layout */
         .machine-header {
@@ -113,7 +186,7 @@
             border-radius: 20px;
             font-size: .82rem; font-weight: 600;
         }
-        .status-chip.busy      { background: #fdecea; color: #c62828; }
+        .status-chip.busy      { background: var(--owe-50); color: var(--owe-700); }
         .status-chip.available { /* set per machine */ }
         .status-chip.warming   { background: #fff3e0; color: #e65100; }
         .status-chip.off       { background: #f5f5f5; color: #757575; }
@@ -130,7 +203,7 @@
         .power-bar-fill { height: 6px; border-radius: 3px; transition: width .6s ease; }
 
         /* Badges */
-        .badge-apt    { background: #e8f0fe; color: #1a73e8; border-radius: 6px; font-weight: 600; font-size:.78rem; }
+        .badge-apt    { background: var(--accent-50); color: var(--accent-600); border-radius: 6px; font-weight: 600; font-size:.78rem; }
         .badge-washer { background: var(--washer-50); color: var(--washer-500); border-radius:5px; font-weight:600; font-size:.75rem; padding:2px 7px; }
         .badge-dryer  { background: var(--dryer-50);  color: var(--dryer-500);  border-radius:5px; font-weight:600; font-size:.75rem; padding:2px 7px; }
         .plug-badge   { font-size:.62rem; font-weight:700; padding:2px 7px; border-radius:8px; vertical-align:middle; margin-left:6px; letter-spacing:.04em; }
@@ -146,33 +219,33 @@
 
         /* Summary stat cards */
         .stat-card { border-radius: 14px; padding: 1rem .75rem; text-align: center; background:#fff;
-                     box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+                     border: 1px solid var(--line); }
         .stat-card .stat-val { font-size: 1.6rem; font-weight: 800; line-height: 1.1; }
-        .stat-card .stat-lbl { font-size: .72rem; color: #888; margin-top: .2rem; }
+        .stat-card .stat-lbl { font-size: .72rem; color: var(--muted); margin-top: .2rem; }
 
         /* Bill card */
-        .bill-card-header { background: linear-gradient(135deg,#1b5e20,#2e7d32); color:#fff; }
+        .bill-card-header { background: #fff; color: var(--ink); }
 
         /* Tables */
         .table { font-size: .87rem; }
-        .table th { font-weight: 600; color: #555; font-size: .78rem; text-transform: uppercase; letter-spacing: .4px; }
+        .table th { font-weight: 600; color: var(--muted); font-size: .74rem; text-transform: uppercase; letter-spacing: .4px; }
         .table td, .table th { vertical-align: middle; }
 
         /* Buttons */
         .btn { border-radius: 10px; font-weight: 600; }
-        .btn-stop { background:#c62828; border-color:#c62828; color:#fff; }
-        .btn-stop:hover { background:#b71c1c; border-color:#b71c1c; color:#fff; }
+        .btn-stop { background:var(--owe); border-color:var(--owe); color:#fff; }
+        .btn-stop:hover { background:var(--owe-700); border-color:var(--owe-700); color:#fff; }
 
         /* Admin bar */
         .admin-bar {
-            background: linear-gradient(135deg,#0d47a1,#1565c0);
-            color:#fff; border-radius: 14px;
+            background: #fff; border: 1px solid var(--line);
+            color: var(--ink); border-radius: 14px;
             padding: .7rem 1rem;
             display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
             margin-bottom: 1rem;
         }
-        .admin-bar .btn { background:rgba(255,255,255,.15); border:1px solid rgba(255,255,255,.3); color:#fff; font-size:.82rem; padding:.3rem .8rem; }
-        .admin-bar .btn:hover { background:rgba(255,255,255,.28); }
+        .admin-bar .btn { background:var(--accent-50); border:1px solid var(--accent-100); color:var(--accent-600); font-size:.82rem; padding:.3rem .8rem; }
+        .admin-bar .btn:hover { background:var(--accent-100); }
 
         /* ── Month summary strip ── */
         .month-strip {
@@ -210,18 +283,48 @@
             font-size: .62rem; font-weight: 500;
             gap: 3px; transition: color .15s;
         }
-        .bottom-nav a.active { color: var(--washer-500); }
+        .bottom-nav a.active { color: var(--accent); }
         .bottom-nav svg { width: 22px; height: 22px; }
+
+        /* Big figures never break mid-number ("€12.\n50") on narrow cards */
+        .stat-card .stat-val { font-size: clamp(1.1rem, 5.4vw, 1.6rem); white-space: nowrap; }
+
+        /* ── Tables that turn into cards on a phone ──
+           Add class "table-stack" to a table; a small script below copies each column
+           header into its cells as data-label, so every row becomes a labelled card. */
+        @@media (max-width: 575.98px) {
+            table.table-stack thead { display: none; }
+            table.table-stack, table.table-stack tbody { display: block; width: 100%; }
+            table.table-stack tr {
+                display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: .35rem .9rem; padding: .7rem .85rem; border-bottom: 1px solid #eef0f4;
+            }
+            table.table-stack td { display: block; border: 0; padding: 0 !important; min-width: 0; }
+            table.table-stack td[colspan] { grid-column: 1 / -1; text-align: center; }
+            table.table-stack td.stack-wide { grid-column: 1 / -1; }
+            table.table-stack td[data-label]::before {
+                content: attr(data-label); display: block; font-size: .64rem; font-weight: 600;
+                letter-spacing: .05em; text-transform: uppercase; color: #9aa0ad; margin-bottom: .05rem;
+            }
+            table.table-stack td[data-label=""]::before { display: none; }
+            table.table-stack tbody tr:last-child { border-bottom: 0; }
+        }
 
         @@media (max-width: 575.98px) {
             .bottom-nav { display: flex; }
-            .top-nav-links { display: none !important; }
             .container { padding-left: 12px; padding-right: 12px; }
             .btn { min-height: 46px; font-size: .95rem; }
+            .btn-sm, .btn-group-sm > .btn { min-height: 36px; font-size: .85rem; }
             .machine-header { padding: .85rem 1rem; }
             .card-body { padding: 1rem; }
             .table { font-size: .8rem; }
             .table td, .table th { padding: .4rem .45rem; }
+            /* The menu button opens the full menu (Tuning, Power Logs, Help…); the bottom
+               bar keeps the everyday pages one tap away. */
+            .navbar-brand { font-size: 1rem; }
+            .navbar-collapse { margin-top: .5rem; padding-top: .25rem; border-top: 1px solid var(--line); }
+            .navbar .dropdown-menu { border: 0; box-shadow: none; background: var(--surface); }
+            .modal-footer .btn { min-height: 40px; }
         }
         @@media (min-width: 576px) {
             body { padding-bottom: 1rem; }
@@ -233,8 +336,7 @@
     <nav class="navbar navbar-expand-sm mb-3">
         <div class="container">
             <a class="navbar-brand" asp-page="/Index">Laundry Tracker</a>
-            <a href="/Help" title="Help" class="d-sm-none ms-auto me-2"
-               style="color:rgba(255,255,255,.85);background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;font-weight:700;font-size:.9rem;flex-shrink:0">?</a>
+            <a href="/Help" title="Help" class="nav-help d-sm-none ms-auto me-2">?</a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
                     data-bs-target="#topNav">
                 <span class="navbar-toggler-icon"></span>
@@ -266,7 +368,7 @@
                     @if (User.Identity?.IsAuthenticated == true)
                     {
                         <li class="nav-item">
-                            <a class="nav-link" asp-page="/Profile" style="color:rgba(255,255,255,.75)!important">
+                            <a class="nav-link" asp-page="/Profile" style="color:var(--muted)!important">
                                 @User.Identity.Name
                             </a>
                         </li>
@@ -349,6 +451,31 @@
 
 <script src="~/lib/jquery/dist/jquery.min.js"></script>
 <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+// Label the cells of every .table-stack table with their column header, including rows
+// that pages render later, so the phone card layout can show "STARTED", "DURATION"…
+(function () {
+    function label(table) {
+        const heads = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
+        table.querySelectorAll('tbody tr').forEach(tr => {
+            let i = 0;
+            for (const td of tr.children) {
+                if (!td.hasAttribute('data-label')) td.setAttribute('data-label', heads[i] ?? '');
+                i += +(td.getAttribute('colspan') || 1);
+            }
+        });
+    }
+    let queued = false;
+    function all() {
+        queued = false;
+        document.querySelectorAll('table.table-stack').forEach(label);
+    }
+    // Coalesce bursts of DOM changes (live timers tick every second) into one pass.
+    new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(all); } })
+        .observe(document.documentElement, { childList: true, subtree: true });
+    document.addEventListener('DOMContentLoaded', all);
+})();
+</script>
 @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

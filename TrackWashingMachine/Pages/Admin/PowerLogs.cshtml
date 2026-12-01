@@ -6,14 +6,14 @@
 
 <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
     <h5 class="mb-0 fw-bold">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1565c0"
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4f46e5"
              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-1">
             <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
         </svg>
         Power Logs
     </h5>
-    <div class="d-flex gap-2 align-items-center">
-        <a href="/api/admin/powerlogs/download" class="btn btn-sm btn-outline-primary" id="powerlogs-btn"
+    <div class="d-flex gap-2 align-items-center flex-wrap">
+        <a href="/api/admin/powerlogs/download" class="btn btn-sm btn-outline-primary text-nowrap" id="powerlogs-btn"
            title="Download every power-sample CSV as one zip">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-1"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Download all<span id="powerlogs-count"></span>
@@ -30,7 +30,7 @@
 <div class="card">
     <div class="card-body p-0">
         <div class="table-responsive">
-            <table class="table mb-0" id="logTable">
+            <table class="table mb-0 table-stack" id="logTable">
                 <thead>
                     <tr>
                         <th>Machine</th>
@@ -54,7 +54,7 @@
 <div class="modal fade" id="chartModal" tabindex="-1">
     <div class="modal-dialog modal-xl modal-dialog-centered">
         <div class="modal-content" style="border-radius:16px;overflow:hidden">
-            <div class="modal-header" id="chartModalHeader" style="background:linear-gradient(135deg,#0d47a1,#1565c0);color:#fff;border:none">
+            <div class="modal-header" id="chartModalHeader" style="background:#4f46e5;color:#fff;border:none">
                 <h6 class="modal-title fw-bold mb-0" id="chartTitle">Power Profile</h6>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
@@ -98,8 +98,8 @@ const fmt = {
 };
 
 const MACHINE_COLORS = {
-    Washer: { border: '#1565c0', bg: 'rgba(21,101,192,.10)', thresh: '#e53935' },
-    Dryer:  { border: '#c64f00', bg: 'rgba(198,79,0,.10)',   thresh: '#e53935' }
+    Washer: { border: '#4f46e5', bg: 'rgba(79,70,229,.10)', thresh: '#dc2626' },
+    Dryer:  { border: '#b45309', bg: 'rgba(180,83,9,.10)',   thresh: '#dc2626' }
 };
 
 // ── State ────────────────────────────────────────────────────────────────
@@ -158,8 +158,8 @@ async function openChart(filename, machine, thresholdW) {
     // Update modal header color
     const hdr = document.getElementById('chartModalHeader');
     hdr.style.background = machine === 'Dryer'
-        ? 'linear-gradient(135deg,#c64f00,#f57c00)'
-        : 'linear-gradient(135deg,#0d47a1,#1565c0)';
+        ? '#b45309'
+        : '#4f46e5';
 
     document.getElementById('chartTitle').textContent =
         `${machine} — ${fmt.date(meta.cycleStart)}`;
@@ -174,7 +174,7 @@ async function openChart(filename, machine, thresholdW) {
         <span><strong>Samples:</strong> ${meta.sampleCount ?? 0} (every 5 s)</span>`;
 
     document.getElementById('threshLegend').innerHTML =
-        `<span style="display:inline-block;width:28px;height:2px;background:#e53935;vertical-align:middle;margin-right:5px;border-top:2px dashed #e53935"></span>` +
+        `<span style="display:inline-block;width:28px;height:2px;background:#dc2626;vertical-align:middle;margin-right:5px;border-top:2px dashed #dc2626"></span>` +
         `Start threshold: ${thresholdW} W — machine counts as running above this line`;
 
     // Show modal immediately (chart renders while visible)

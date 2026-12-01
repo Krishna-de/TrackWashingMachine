@@ -10,29 +10,31 @@
 (function injectAccountStyles() {
     if (document.getElementById('acct-styles')) return;
     const css = `
-    .acct-hero { border-radius: 18px; color: #fff; padding: 1.15rem 1.25rem 1rem;
-                 box-shadow: 0 6px 18px rgba(0,0,0,.12); position: relative; overflow: hidden; }
-    .acct-hero.owes    { background: linear-gradient(135deg,#8e1b1b 0%,#c62828 60%,#d84315 100%); }
-    .acct-hero.credit  { background: linear-gradient(135deg,#0d4d2b 0%,#1b5e20 55%,#2e7d32 100%); }
-    .acct-hero.settled { background: linear-gradient(135deg,#263238 0%,#37474f 60%,#455a64 100%); }
-    .acct-hero::after { content:''; position:absolute; right:-40px; top:-40px; width:160px; height:160px;
-                        border-radius:50%; background: rgba(255,255,255,.07); }
-    .acct-hero .lbl   { font-size:.7rem; letter-spacing:.09em; text-transform:uppercase; opacity:.8; font-weight:700; }
-    .acct-hero .amt   { font-size:2.3rem; font-weight:800; line-height:1.05; letter-spacing:-.02em;
-                        font-variant-numeric: tabular-nums; }
+    /* Clean & neutral: a white card; only the amount and the status label carry colour. */
+    .acct-hero { border-radius:16px; background:#fff; border:1px solid var(--line,#e6e8ee);
+                 color:var(--ink,#1e2330); padding:1.1rem 1.25rem 1rem; box-shadow:0 1px 2px rgba(16,24,40,.04); }
+    .acct-hero .lbl   { font-size:.7rem; letter-spacing:.09em; text-transform:uppercase; color:var(--muted,#6b7280); font-weight:700; }
+    .acct-hero .amt   { font-size:2.2rem; font-weight:800; line-height:1.05; font-variant-numeric:tabular-nums; }
+    .acct-hero.owes .amt    { color:var(--owe,#dc2626); }
+    .acct-hero.credit .amt  { color:var(--credit,#059669); }
+    .acct-hero.settled .amt { color:var(--ink,#1e2330); }
     .acct-hero .state { display:inline-block; font-size:.72rem; font-weight:700; padding:.2rem .6rem;
-                        border-radius:20px; background:rgba(255,255,255,.18); vertical-align:middle; white-space:nowrap; }
-    .acct-hero .sub   { font-size:.85rem; opacity:.9; }
-    .acct-hero .meta  { border-top:1px solid rgba(255,255,255,.2); margin-top:.8rem; padding-top:.65rem;
-                        display:flex; flex-wrap:wrap; gap:.35rem 1.25rem; font-size:.8rem; }
-    .acct-hero .meta b { font-variant-numeric: tabular-nums; }
-    .acct-hero .chip-overdue { background:#fff; color:#b71c1c; font-weight:700; border-radius:20px;
-                               padding:.1rem .55rem; font-size:.75rem; }
-    .acct-hero .actions { margin-top:.85rem; display:flex; gap:.5rem; flex-wrap:wrap; position:relative; z-index:1; }
-    .acct-hero .actions .btn { background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.35);
-                               color:#fff; font-size:.82rem; padding:.35rem .85rem; }
-    .acct-hero .actions .btn:hover { background:rgba(255,255,255,.3); }
-    .acct-hero .actions .btn.primary { background:#fff; color:#1b1b1b; border-color:#fff; }
+                        border-radius:20px; vertical-align:middle; white-space:nowrap; }
+    .acct-hero.owes .state    { background:var(--owe-50,#fee2e2); color:var(--owe-700,#b91c1c); }
+    .acct-hero.credit .state  { background:var(--credit-50,#ecfdf5); color:var(--credit-700,#047857); }
+    .acct-hero.settled .state { background:#f1f2f6; color:#4b5563; }
+    .acct-hero .sub   { font-size:.84rem; color:var(--muted,#6b7280); }
+    .acct-hero .meta  { border-top:1px solid var(--line-soft,#f1f2f6); margin-top:.8rem; padding-top:.65rem;
+                        display:flex; flex-wrap:wrap; gap:.35rem 1.25rem; font-size:.8rem; color:var(--muted,#6b7280); }
+    .acct-hero .meta b { color:var(--ink,#1e2330); font-variant-numeric: tabular-nums; }
+    .acct-hero .chip-overdue { background:var(--warn-50,#fff7ed); color:var(--warn-700,#c2410c); font-weight:700;
+                               border-radius:20px; padding:.1rem .55rem; font-size:.75rem; }
+    .acct-hero .actions { margin-top:.85rem; display:flex; gap:.5rem; flex-wrap:wrap; }
+    .acct-hero .actions .btn { background:var(--accent-50,#eef2ff); border:1px solid var(--accent-100,#e0e7ff);
+                               color:var(--accent-600,#4338ca); font-size:.84rem; padding:.4rem .9rem; }
+    .acct-hero .actions .btn:hover { background:var(--accent-100,#e0e7ff); }
+    .acct-hero .actions .btn.primary { background:var(--accent,#4f46e5); color:#fff; border-color:var(--accent,#4f46e5); }
+    .acct-hero .actions .btn.primary:hover { background:var(--accent-600,#4338ca); }
 
     .acct-toolbar { display:flex; justify-content:space-between; align-items:center; gap:.5rem;
                     flex-wrap:wrap; margin:1rem 0 .4rem; }
@@ -41,7 +43,7 @@
                          padding:.3rem .75rem; border-radius:8px; }
     .acct-pills button.on { background:#fff; color:#111; box-shadow:0 1px 3px rgba(0,0,0,.1); }
 
-    .acct-list { border:1px solid #e6e8ee; border-radius:14px; background:#fff; overflow:hidden; }
+    .acct-list { border:1px solid var(--line,#e6e8ee); border-radius:14px; background:#fff; overflow:hidden; }
     .acct-day  { font-size:.72rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase;
                  color:#7a8090; background:#f7f8fb; padding:.45rem .9rem; border-top:1px solid #eef0f4; }
     .acct-day:first-child { border-top:0; }
@@ -50,10 +52,10 @@
     .acct-ico  { width:38px; height:38px; border-radius:12px; flex-shrink:0;
                  display:flex; align-items:center; justify-content:center; }
     .acct-ico svg { width:20px; height:20px; }
-    .acct-ico.washer { background: var(--washer-50, #e3f2fd); color: var(--washer-500, #1565c0); }
+    .acct-ico.washer { background: var(--washer-50, #eef2ff); color: var(--washer-500, #4f46e5); }
     .acct-ico.dryer  { background: var(--dryer-50, #fff3e0);  color: var(--dryer-500, #c64f00); }
-    .acct-ico.pay    { background:#e6f4ea; color:#1e7e34; }
-    .acct-ico.fix    { background:#f1e9fb; color:#6a3fb5; }
+    .acct-ico.pay    { background:var(--credit-50,#ecfdf5); color:var(--credit,#059669); }
+    .acct-ico.fix    { background:#f3f4f6; color:#4b5563; }
     .acct-main { flex:1; min-width:0; }
     .acct-title { font-weight:600; font-size:.9rem; line-height:1.2; }
     .acct-desc  { font-size:.78rem; color:#7a8090; overflow:hidden; display:-webkit-box;
@@ -61,13 +63,13 @@
     .acct-right { text-align:right; flex-shrink:0; font-variant-numeric: tabular-nums; }
     .acct-amt   { font-weight:700; font-size:.95rem; }
     .acct-amt.out { color:#1f2329; }
-    .acct-amt.in  { color:#1e7e34; }
-    .acct-amt.neg { color:#c62828; }
+    .acct-amt.in  { color:var(--credit,#059669); }
+    .acct-amt.neg { color:var(--owe,#dc2626); }
     .acct-bal   { font-size:.72rem; color:#9aa0ad; }
     .acct-del   { border:0; background:transparent; color:#b0b5c0; padding:.25rem; border-radius:8px; margin-left:-.2rem; }
-    .acct-del:hover { color:#c62828; background:#fdecea; }
+    .acct-del:hover { color:var(--owe,#dc2626); background:var(--owe-50,#fee2e2); }
     .acct-more  { display:block; width:100%; border:0; border-top:1px solid #f1f2f6; background:#fafbfd;
-                  font-size:.82rem; font-weight:600; color:#1565c0; padding:.55rem; }
+                  font-size:.82rem; font-weight:600; color:var(--accent,#4f46e5); padding:.55rem; }
     .acct-period { display:flex; justify-content:space-between; flex-wrap:wrap; gap:.25rem 1rem;
                    font-size:.8rem; color:#555; background:#f7f8fb; border:1px solid #e6e8ee;
                    border-radius:12px; padding:.55rem .9rem; margin-top:.5rem; font-variant-numeric: tabular-nums; }
@@ -79,7 +81,7 @@
     .acct-choice label { flex:1 1 13rem; border:1.5px solid #dfe2ea; border-radius:12px; padding:.55rem .75rem;
                          cursor:pointer; font-size:.84rem; background:#fff; }
     .acct-choice input { margin-right:.4rem; }
-    .acct-choice label:has(input:checked) { border-color:#6a3fb5; background:#f6f1fd; }
+    .acct-choice label:has(input:checked) { border-color:var(--accent,#4f46e5); background:var(--accent-50,#eef2ff); }
     .acct-choice small { display:block; color:#7a8090; margin-left:1.3rem; }
     `;
     const el = document.createElement('style');
@@ -154,7 +156,7 @@ const Acct = (() => {
 
         return `
         <div class="acct-hero ${cls}">
-            <div class="d-flex justify-content-between align-items-start gap-2" style="position:relative;z-index:1">
+            <div class="d-flex justify-content-between align-items-start gap-2">
                 <div>
                     <div class="lbl">${opts.title ? esc(opts.title) : 'Account balance'}</div>
                     <div class="amt mt-1">${eur(b)}</div>
@@ -162,7 +164,7 @@ const Acct = (() => {
                 </div>
                 <span class="state">${state}</span>
             </div>
-            <div class="meta" style="position:relative;z-index:1">
+            <div class="meta">
                 <span>${fmtMonth(thisMonth)}: charged <b>${eur(charged)}</b> · paid <b>${eur(paid)}</b>${
                     Math.abs(fixed) > 0.001 ? ` · corrections <b>${signed(fixed)}</b>` : ''}</span>
                 ${last}
@@ -388,7 +390,7 @@ const Acct = (() => {
                 <div class="text-danger small mt-2 d-none" data-f="err"></div>
                 <div class="d-flex justify-content-end gap-2 mt-3">
                     <button class="btn btn-light" data-f="cancel">Cancel</button>
-                    <button class="btn btn-success" data-f="save">Save payment</button>
+                    <button class="btn btn-primary" data-f="save">Save payment</button>
                 </div>
             </div>`;
         } else {
@@ -419,7 +421,7 @@ const Acct = (() => {
                 <div class="text-danger small mt-2 d-none" data-f="err"></div>
                 <div class="d-flex justify-content-end gap-2 mt-3">
                     <button class="btn btn-light" data-f="cancel">Cancel</button>
-                    <button class="btn btn-primary" data-f="save" style="background:#6a3fb5;border-color:#6a3fb5">Save correction</button>
+                    <button class="btn btn-primary" data-f="save">Save correction</button>
                 </div>
             </div>`;
         }
