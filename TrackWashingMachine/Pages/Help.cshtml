@@ -1,0 +1,335 @@
+@page
+@model TrackWashingMachine.Pages.HelpModel
+@{
+    ViewData["Title"] = "Help";
+    Layout = "_Layout";
+}
+
+<style>
+    .help-hero {
+        background: linear-gradient(135deg, #0d47a1 0%, #1565c0 100%);
+        border-radius: 16px;
+        color: #fff;
+        padding: 2rem 1.5rem 1.75rem;
+        margin-bottom: 1.5rem;
+        text-align: center;
+    }
+    .help-hero h1 { font-size: 1.5rem; font-weight: 700; margin-bottom: .35rem; }
+    .help-hero p  { font-size: .92rem; opacity: .85; margin: 0; }
+
+    .section-eyebrow {
+        font-size: .68rem; font-weight: 700; letter-spacing: .1em;
+        text-transform: uppercase; color: #6c757d;
+        margin: 1.75rem 0 .6rem;
+    }
+
+    .step-card {
+        display: grid;
+        grid-template-columns: 40px 1fr;
+        gap: 0 .85rem;
+        align-items: start;
+        background: #fff;
+        border-radius: 14px;
+        padding: 1rem 1.1rem 1.1rem;
+        margin-bottom: .6rem;
+        box-shadow: 0 1px 4px rgba(0,0,0,.06), 0 2px 10px rgba(0,0,0,.04);
+    }
+    .step-num {
+        width: 40px; height: 40px;
+        background: #1565c0;
+        color: #fff;
+        border-radius: 12px;
+        display: flex; align-items: center; justify-content: center;
+        font-size: .88rem; font-weight: 800;
+        flex-shrink: 0;
+        margin-top: .1rem;
+    }
+    .step-body h3 { font-size: .97rem; font-weight: 700; margin-bottom: .3rem; }
+    .step-body p  { font-size: .87rem; color: #5a6a8a; line-height: 1.55; margin: 0; }
+    .step-note {
+        margin-top: .6rem;
+        padding: .4rem .75rem;
+        border-radius: 8px;
+        font-size: .82rem;
+        line-height: 1.45;
+    }
+    .step-note-blue   { background: #e3f2fd; color: #1565c0; }
+    .step-note-orange { background: #fff3e0; color: #c64f00; }
+
+    .machine-pills {
+        display: grid; grid-template-columns: 1fr 1fr; gap: .5rem;
+        margin-top: .65rem;
+    }
+    .machine-pill {
+        border-radius: 10px; padding: .6rem .8rem; font-size: .82rem;
+    }
+    .machine-pill.washer { background: #e3f2fd; color: #1565c0; }
+    .machine-pill.dryer  { background: #fff3e0; color: #c64f00; }
+    .machine-pill-name   { font-weight: 700; font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; }
+    .machine-pill-status { margin-top: .15rem; opacity: .85; }
+    .sdot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+    .sdot-green { background: #34a853; }
+    .sdot-red   { background: #e53935; }
+
+    .bill-example {
+        border: 1px solid #e8eaf0; border-radius: 10px; padding: .7rem 1rem;
+        margin-top: .75rem; background: #f8faff;
+    }
+    .bill-row {
+        display: flex; justify-content: space-between;
+        font-size: .85rem; padding: .3rem 0;
+        border-bottom: 1px solid #e8eaf0;
+    }
+    .bill-row:last-child { border-bottom: none; font-weight: 700; color: #1565c0; }
+    .bill-label { color: #6c757d; }
+
+    .faq-accordion .accordion-button {
+        font-size: .88rem; font-weight: 600; background: #fff;
+    }
+    .faq-accordion .accordion-button:not(.collapsed) {
+        background: #e3f2fd; color: #1565c0; box-shadow: none;
+    }
+    .faq-accordion .accordion-body {
+        font-size: .87rem; color: #5a6a8a; line-height: 1.6;
+    }
+    .faq-accordion .accordion-item {
+        border-radius: 10px !important;
+        overflow: hidden;
+        margin-bottom: .4rem;
+        border: 1px solid #e8eaf0;
+    }
+
+    .help-footer {
+        text-align: center; font-size: .78rem; color: #9e9e9e;
+        padding: 2rem 0 .5rem;
+    }
+</style>
+
+<div class="help-hero">
+    <svg width="40" height="40" fill="none" viewBox="0 0 24 24" style="margin-bottom:.75rem;opacity:.9">
+        <rect x="3" y="3" width="18" height="18" rx="4" stroke="white" stroke-width="1.8"/>
+        <circle cx="12" cy="13" r="4.5" stroke="white" stroke-width="1.8"/>
+        <circle cx="7" cy="7.5" r="1.2" fill="white"/>
+    </svg>
+    <h1>How to Use Laundry Tracker</h1>
+    <p>A quick guide for tenants — checking machines, starting sessions, and understanding your bill.</p>
+</div>
+
+<!-- ── Getting started ── -->
+<div class="section-eyebrow">Getting started</div>
+
+<div class="step-card">
+    <div class="step-num">1</div>
+    <div class="step-body">
+        <h3>Open the app</h3>
+        <p>Connect to the building Wi-Fi, then open your browser and go to <strong>laundry.local</strong>. The login page loads automatically. No app to install — works on any phone, tablet, or laptop.</p>
+    </div>
+</div>
+
+<div class="step-card">
+    <div class="step-num">2</div>
+    <div class="step-body">
+        <h3>Log in</h3>
+        <p>Enter the username and password your admin gave you. If you've forgotten them, ask your admin — they can reset your password from the admin panel.</p>
+    </div>
+</div>
+
+<!-- ── Checking machines ── -->
+<div class="section-eyebrow">Checking the machines</div>
+
+<div class="step-card">
+    <div class="step-num">3</div>
+    <div class="step-body">
+        <h3>See if a machine is free</h3>
+        <p>The home screen shows live status for the washer and dryer. Check before heading down to the laundry room.</p>
+        <div class="machine-pills">
+            <div class="machine-pill washer">
+                <div class="machine-pill-name">Washer</div>
+                <div class="machine-pill-status"><span class="sdot sdot-green"></span>Available</div>
+            </div>
+            <div class="machine-pill dryer">
+                <div class="machine-pill-name">Dryer</div>
+                <div class="machine-pill-status"><span class="sdot sdot-red"></span>In use</div>
+            </div>
+        </div>
+        <div class="step-note step-note-blue" style="margin-top:.6rem">
+            <strong>Green</strong> = free to use.&ensp;<strong>Red</strong> = someone is using it — check back later.
+        </div>
+    </div>
+</div>
+
+<!-- ── Using a machine ── -->
+<div class="section-eyebrow">Using a machine</div>
+
+<div class="step-card">
+    <div class="step-num">4</div>
+    <div class="step-body">
+        <h3>Before you start — check these first</h3>
+        <p>A few things to check <em>before</em> pressing Start or loading the machines:</p>
+
+        <div style="margin-top:.75rem;border:1px solid #e3f2fd;border-radius:10px;overflow:hidden">
+            <div style="background:#1565c0;color:#fff;padding:.45rem .85rem;font-size:.78rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase">
+                🫧 Washer — 8 kg capacity
+            </div>
+            <div style="padding:.65rem .85rem;font-size:.86rem;color:#37474f;line-height:1.6">
+                Don't overload the drum. <strong>8 kg is the maximum</strong> — stuffing in more clothes means they won't wash properly and the machine works harder. A good rule: the drum should be about ¾ full, with a fist-sized gap at the top.
+            </div>
+        </div>
+
+        <div style="margin-top:.6rem;border:1px solid #fff3e0;border-radius:10px;overflow:hidden">
+            <div style="background:#c64f00;color:#fff;padding:.45rem .85rem;font-size:.78rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase">
+                🌡️ Dryer — 10 kg capacity · check the water tray first!
+            </div>
+            <div style="padding:.65rem .85rem;font-size:.86rem;color:#37474f;line-height:1.6">
+                <strong>Before every dryer session, pull out the water collection tray and empty it.</strong> The dryer removes moisture from your clothes and stores it in this tray — if it's full, drying stops early and your clothes will come out still damp.<br><br>
+                Also keep loads under <strong>10 kg</strong>. Overloading the dryer traps air flow and clothes in the middle won't dry — half the drum is plenty for a good result.
+            </div>
+        </div>
+
+        <div class="step-note step-note-orange" style="margin-top:.65rem">Only press Start when you're actually starting a cycle right now — not to "reserve" the machine in advance.</div>
+    </div>
+</div>
+
+<div class="step-card">
+    <div class="step-num">5</div>
+    <div class="step-body">
+        <h3>Wait for it to finish</h3>
+        <p>The app shows a live timer and the current power draw. When the machine finishes, power drops and the app automatically ends your session after a short cool-down.</p>
+        <div class="step-note step-note-blue">You don't need to tap anything when the cycle ends — it stops automatically.</div>
+    </div>
+</div>
+
+<!-- ── Billing ── -->
+<div class="section-eyebrow">Your bill</div>
+
+<div class="step-card">
+    <div class="step-num">6</div>
+    <div class="step-body">
+        <h3>How billing works</h3>
+        <p>Each cycle is charged at <strong>€0.50 per hour</strong>, rounded up to the nearest full hour. Short test runs under 5 minutes are free. Your monthly total is calculated automatically.</p>
+        <div class="bill-example">
+            <div class="bill-row"><span class="bill-label">3 washer cycles · 2.5 hrs</span><span>€1.50</span></div>
+            <div class="bill-row"><span class="bill-label">2 dryer cycles · 1.8 hrs</span><span>€1.00</span></div>
+            <div class="bill-row"><span>Total this month</span><span>€2.50</span></div>
+        </div>
+    </div>
+</div>
+
+<div class="step-card">
+    <div class="step-num">7</div>
+    <div class="step-body">
+        <h3>View your current bill</h3>
+        <p>Scroll down on the home screen to see <strong>My Bill</strong> — your usage so far this month, the amount due, and whether your previous months are settled.</p>
+    </div>
+</div>
+
+<div class="step-card">
+    <div class="step-num">8</div>
+    <div class="step-body">
+        <h3>Pay your admin</h3>
+        <p>Payments are collected by your admin, not through the app. Pay however you've agreed (cash, bank transfer, etc.). Your admin will mark it as received in the system.</p>
+        <div class="step-note step-note-blue">Once recorded, your balance updates and you'll see a "Paid" status for that month.</div>
+    </div>
+</div>
+
+<!-- ── FAQ ── -->
+<div class="section-eyebrow">Common questions</div>
+
+<div class="accordion faq-accordion" id="faqAccordion">
+
+    <div class="accordion-item">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq1">
+                The machine shows busy but nobody is using it
+            </button>
+        </h2>
+        <div id="faq1" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
+            <div class="accordion-body">
+                Sometimes a session doesn't end cleanly — the power blipped, or the machine was stopped mid-cycle. Let your admin know and they can close the open session manually from the admin panel.
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq2">
+                I forgot to press Start — can my cycle still be tracked?
+            </button>
+        </h2>
+        <div id="faq2" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
+            <div class="accordion-body">
+                Your admin can add a cycle manually after the fact. Just let them know the approximate start and end times and which machine you used (washer or dryer).
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq3">
+                Can I see my usage from previous months?
+            </button>
+        </h2>
+        <div id="faq3" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
+            <div class="accordion-body">
+                Yes — go to <strong>History</strong> in the top menu (or the History tab at the bottom of the screen on mobile). You'll see all your past cycles. Your admin can also show you a full statement with payment history.
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq4">
+                I can't reach laundry.local
+            </button>
+        </h2>
+        <div id="faq4" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
+            <div class="accordion-body">
+                Make sure you're on the <strong>building Wi-Fi</strong>, not mobile data. If you're connected and still can't reach it, the server might be restarting — wait a minute and try again. If the problem persists, let your admin know.
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq5">
+                I think I've been charged incorrectly
+            </button>
+        </h2>
+        <div id="faq5" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
+            <div class="accordion-body">
+                Go to <strong>History</strong> — each cycle shows its exact start time, duration, and machine type. If something looks wrong, show it to your admin so they can investigate or correct it.
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq6">
+                I'm moving out — what happens to my balance?
+            </button>
+        </h2>
+        <div id="faq6" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
+            <div class="accordion-body">
+                Let your admin know you're moving out. They can mark you as moved out and process a final settlement of any outstanding balance in one step. Make sure you settle any unpaid months before you leave.
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item">
+        <h2 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq7">
+                I forgot my password
+            </button>
+        </h2>
+        <div id="faq7" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
+            <div class="accordion-body">
+                There is no self-service password reset — ask your admin to set a new password for you. They can do it from the User Management page in a few seconds.
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<div class="help-footer">
+    Laundry Tracker &mdash; Ask your admin for help at any time
+</div>

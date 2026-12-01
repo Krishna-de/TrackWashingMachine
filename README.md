@@ -1,0 +1,75 @@
+# TrackWashingMachine
+
+Shared-laundry tracker for an apartment building. A Raspberry Pi watches two
+Tapo P110 smart plugs, detects washer and dryer cycles from their power draw,
+bills each tenant automatically, and lets the admin run the whole thing from a
+phone or over Telegram.
+
+ASP.NET Core 9 (Razor Pages + minimal API), SQLite, self-contained
+`linux-arm64` publish, fronted by nginx.
+
+## What it does
+
+**Cycle detection.** Each plug is polled every 5 seconds. A cycle opens once
+power stays above the start threshold for several consecutive polls, and closes
+once it drops away again. Thresholds are per machine and were derived from 40
+real power traces — see [docs/MACHINE-TUNING.md](docs/MACHINE-TUNING.md).
+
+**Billing.** €0.50 per started hour, first 5 minutes free. A cycle is billed to
+the last poll that drew real power, so the wind-down after a machine finishes is
+never charged.
+
+**Tenants** see live machine status, their own bill as a single owed-or-credit
+figure, and a bank-style statement listing every charge and payment with a
+running balance. They can report any cycle that looks wrong.
+
+**Admins** get per-apartment balances, payment recording and deletion, move-out
+settlement, tenant dispute resolution, machine tuning, and power-log export.
+
+**Telegram** (optional) pushes cycle start/finish and tenant disputes to an admin
+chat, with inline buttons to delete or trim a disputed cycle, plus `/status`,
+`/health` and `/reports` commands.
+
+## Running it locally
+
+```bash
+cp TrackWashingMachine/appsettings.Example.json TrackWashingMachine/appsettings.json
+# fill in the Tapo IPs and account, then:
+dotnet run --project TrackWashingMachine
+```
+
+`appsettings.json` is git-ignored because it holds live credentials. Without
+Tapo details configured the app still runs and simulates power readings.
+
+## Deploying to a Pi
+
+First time, then for every update afterwards:
+
+```powershell
+.\setup-pi.ps1 -PiHost <PI_IP> -TapoUsername "<account>" -TapoPassword "<password>"
+.\deploy.ps1
+```
+
+`deploy.ps1` builds, syncs only changed files, preserves the Pi's own
+`appsettings.json`, and refuses to report success unless the service is actually
+serving. Full walkthrough in [SETUP.md](SETUP.md).
+
+## Configuration
+
+Machine thresholds live in the **database**, not `appsettings.json` — the deploy
+script restores production config on every release, so anything edited through
+the admin UI at `/Admin/Tuning` would otherwise be reverted. Values in
+`appsettings.json` are seed defaults only.
+
+## Layout
+
+```
+TrackWashingMachine/
+  Data/        SQLite repositories and versioned migrations
+  Services/    Tapo client, machine monitors, Telegram, health
+  Pages/       Razor Pages (tenant + admin)
+  Models/
+docs/          Machine tuning: measurements and rationale
+deploy.ps1     Incremental deploy with health check
+setup-pi.ps1   First-time Pi provisioning
+```

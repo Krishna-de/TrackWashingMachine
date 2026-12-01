@@ -1,0 +1,1160 @@
+@page
+@model TrackWashingMachine.Pages.IndexModel
+@{
+    ViewData["Title"] = "Dashboard";
+}
+
+<script>
+    const IS_ADMIN = @(Model.IsAdmin ? "true" : "false");
+    const MY_NAME  = '@User.Identity?.Name';
+    const MY_ID    = @(int.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "0"));
+</script>
+
+@* Month summary strip — regular users only *@
+@if (!Model.IsAdmin)
+{
+    <div class="month-strip mb-3" id="month-strip" style="display:none">
+        <span id="strip-month" class="strip-label"></span>
+        <span class="strip-divider"></span>
+        <span class="badge-washer" id="strip-washer">Washer —</span>
+        <span class="badge-dryer ms-1" id="strip-dryer">Dryer —</span>
+        <span class="strip-divider"></span>
+        <span id="strip-due" class="strip-due"></span>
+    </div>
+}
+
+@* Admin overview *@
+@if (Model.IsAdmin)
+{
+    <div class="admin-bar mb-3">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+        <strong>Admin</strong>
+        <a href="/Admin/Users"          class="btn btn-sm">Users</a>
+        <a href="/Admin/Billing"        class="btn btn-sm">Billing</a>
+        <a href="/Consumption?all=true" class="btn btn-sm">History</a>
+        <a href="/Admin/Tuning" class="btn btn-sm">Tuning</a>
+        <button id="backup-btn" class="btn btn-sm btn-outline-secondary ms-auto" onclick="runBackup()" title="Backup DB to Google Drive">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-1"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0018 9h-1.26A8 8 0 103 16.3"/></svg>
+            Backup
+        </button>
+        <span id="backup-msg" class="small ms-2" style="display:none"></span>
+    </div>
+    <div class="row g-2 mb-3">
+        <div class="col-6 col-md-3">
+            <div class="stat-card">
+                <div class="stat-val text-primary" id="adm-cycles">—</div>
+                <div class="stat-lbl">Cycles This Month</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-card">
+                <div class="stat-val text-info" id="adm-hours">—</div>
+                <div class="stat-lbl">Total Usage</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-card">
+                <div class="stat-val text-danger" id="adm-due">—</div>
+                <div class="stat-lbl">Billed This Month</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-card">
+                <div class="stat-val text-warning" id="adm-outstanding">—</div>
+                <div class="stat-lbl">Outstanding</div>
+            </div>
+        </div>
+    </div>
+
+    @* All-time energy vs money card *@
+    <div class="card mb-3">
+        <div class="card-header py-2"><strong>All-Time Financial Overview</strong></div>
+        <div class="card-body p-2">
+            <div class="row g-2 text-center">
+                <div class="col-6 col-md-3">
+                    <div class="stat-card">
+                        <div class="stat-val text-success" id="fin-kwh">—</div>
+                        <div class="stat-lbl">Total Energy (kWh)</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="stat-card">
+                        <div class="stat-val text-danger" id="fin-real-cost">—</div>
+                        <div class="stat-lbl">Electricity Cost <small class="text-muted">&#64;€0.30/kWh</small></div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="stat-card">
+                        <div class="stat-val text-info" id="fin-collected">—</div>
+                        <div class="stat-lbl">Total Collected</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="stat-card">
+                        <div class="stat-val" id="fin-profit">—</div>
+                        <div class="stat-lbl">Profit / Loss</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+}
+
+
+@* Announcement that must be acknowledged. Tenants only — the API returns nothing for admins. *@
+@if (!Model.IsAdmin)
+{
+    <div class="modal fade" id="announceModal" tabindex="-1"
+         data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header" style="background:linear-gradient(135deg,#0d47a1,#1565c0)">
+                    <h5 class="modal-title text-white" id="announce-title">Update</h5>
+                </div>
+                <div class="modal-body" id="announce-body"></div>
+                <div class="modal-footer">
+                    <button class="btn btn-primary w-100" id="announce-ack" onclick="ackAnnouncement()">
+                        I understand
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Machine panels -->
+<div class="row g-3 mb-4">
+
+    <!-- WASHER — blue -->
+    <div class="col-md-6">
+        <div class="card machine-card washer" id="card-washer">
+            <div class="machine-header">
+                <div class="machine-icon-bg">
+                    <!-- washing machine drum icon -->
+                    <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="2" width="20" height="20" rx="3"/>
+                        <circle cx="12" cy="13" r="5"/>
+                        <circle cx="12" cy="13" r="2"/>
+                        <circle cx="6.5" cy="5.5" r=".8" fill="white"/>
+                        <circle cx="9"   cy="5.5" r=".8" fill="white"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="machine-title">Washing Machine @if (Model.IsAdmin) { <span id="plug-badge-washer" class="plug-badge plug-off">OFF</span> }</div>
+                    <div class="machine-subtitle" id="badge-washer">Loading…</div>
+                </div>
+            </div>
+            <div class="card-body pt-2">
+                @if (Model.IsAdmin)
+                {
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <small class="text-muted">Power</small>
+                            <span id="power-washer" class="fw-bold" style="color:var(--washer-500)">-- W</span>
+                        </div>
+                        <div class="power-bar"><div id="bar-washer" class="power-bar-fill" style="width:0%"></div></div>
+                        <div class="d-flex justify-content-between align-items-center mt-2">
+                            <small class="text-muted">Plug</small>
+                            <div class="btn-group btn-group-sm" role="group">
+                                <button class="btn btn-outline-success"  onclick="plugControl('washer','on')"  title="Turn plug ON">ON</button>
+                                <button class="btn btn-outline-secondary" onclick="plugControl('washer','off')" title="Turn plug OFF">OFF</button>
+                            </div>
+                        </div>
+                    </div>
+                }
+                <div class="text-center py-2" id="status-area-washer">
+                    <div id="chip-washer" class="status-chip off d-inline-flex mb-2">
+                        <span class="dot off" id="dot-washer"></span>
+                        <span id="status-washer">Loading</span>
+                    </div>
+                    <div id="user-washer" class="text-muted small"></div>
+                    <div id="elapsed-washer" class="text-muted small fw-semibold mt-1"></div>
+                    <div id="cycle-progress-washer" style="display:none" class="mt-2 px-1">
+                        <div class="cycle-bar-track washer">
+                            <div id="cycle-bar-washer" class="cycle-bar-fill washer" style="width:0%"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="d-grid gap-2 mt-2">
+                    <button id="start-washer" class="btn start-btn" onclick="startMachine('washer')">
+                        Start Washing
+                    </button>
+                    <button id="stop-washer" class="btn btn-stop" onclick="stopMachine('washer')" style="display:none">
+                        Stop &amp; Turn Off
+                    </button>
+                    @if (Model.IsAdmin)
+                    {
+                        <button id="assign-washer" class="btn btn-outline-primary btn-sm" onclick="openAssign('washer')" style="display:none">
+                            Assign to User
+                        </button>
+                    }
+                </div>
+                <div id="msg-washer" class="mt-2 small text-center"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- DRYER — orange -->
+    <div class="col-md-6">
+        <div class="card machine-card dryer" id="card-dryer">
+            <div class="machine-header">
+                <div class="machine-icon-bg">
+                    <!-- dryer / heat icon -->
+                    <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="2" width="20" height="20" rx="3"/>
+                        <circle cx="12" cy="13" r="5"/>
+                        <path d="M9 10.5c1-1.5 3-1.5 3 0s2 1.5 3 0"/>
+                        <circle cx="6.5" cy="5.5" r=".8" fill="white"/>
+                        <circle cx="9"   cy="5.5" r=".8" fill="white"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="machine-title">Dryer @if (Model.IsAdmin) { <span id="plug-badge-dryer" class="plug-badge plug-off">OFF</span> }</div>
+                    <div class="machine-subtitle" id="badge-dryer">Loading…</div>
+                </div>
+            </div>
+            <div class="card-body pt-2">
+                @if (Model.IsAdmin)
+                {
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <small class="text-muted">Power</small>
+                            <span id="power-dryer" class="fw-bold" style="color:var(--dryer-500)">-- W</span>
+                        </div>
+                        <div class="power-bar"><div id="bar-dryer" class="power-bar-fill" style="width:0%"></div></div>
+                        <div class="d-flex justify-content-between align-items-center mt-2">
+                            <small class="text-muted">Plug</small>
+                            <div class="btn-group btn-group-sm" role="group">
+                                <button class="btn btn-outline-success"  onclick="plugControl('dryer','on')"  title="Turn plug ON">ON</button>
+                                <button class="btn btn-outline-secondary" onclick="plugControl('dryer','off')" title="Turn plug OFF">OFF</button>
+                            </div>
+                        </div>
+                    </div>
+                }
+                <div class="text-center py-2">
+                    <div id="chip-dryer" class="status-chip off d-inline-flex mb-2">
+                        <span class="dot off" id="dot-dryer"></span>
+                        <span id="status-dryer">Loading</span>
+                    </div>
+                    <div id="user-dryer" class="text-muted small"></div>
+                    <div id="elapsed-dryer" class="text-muted small fw-semibold mt-1"></div>
+                    <div id="cycle-progress-dryer" style="display:none" class="mt-2 px-1">
+                        <div class="cycle-bar-track dryer">
+                            <div id="cycle-bar-dryer" class="cycle-bar-fill dryer" style="width:0%"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="d-grid gap-2 mt-2">
+                    <button id="start-dryer" class="btn start-btn" onclick="startMachine('dryer')">
+                        Start Drying
+                    </button>
+                    <button id="stop-dryer" class="btn btn-stop" onclick="stopMachine('dryer')" style="display:none">
+                        Stop &amp; Turn Off
+                    </button>
+                    @if (Model.IsAdmin)
+                    {
+                        <button id="assign-dryer" class="btn btn-outline-primary btn-sm" onclick="openAssign('dryer')" style="display:none">
+                            Assign to User
+                        </button>
+                    }
+                </div>
+                <div id="msg-dryer" class="mt-2 small text-center"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (Model.IsAdmin)
+{
+<div class="modal fade" id="assignModal" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title">Assign Cycle to User</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <select id="assign-user-select" class="form-select"></select>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-primary btn-sm" onclick="submitAssign()">Assign</button>
+            </div>
+        </div>
+    </div>
+</div>
+}
+
+<div class="text-end mb-3">
+    <small class="text-muted" id="last-refreshed" style="font-size:.72rem">Connecting…</small>
+</div>
+
+@* Admin: disputes awaiting a decision. Resolving is an admin-only action, so it lives
+   here rather than alongside the Report button every user sees. *@
+@if (Model.IsAdmin)
+{
+    <div class="card mb-4" id="disputes-card" style="display:none">
+        <div class="card-header d-flex justify-content-between align-items-center"
+             style="background:linear-gradient(135deg,#b71c1c,#e53935)">
+            <span class="fw-semibold text-white">🚩 Open Disputes</span>
+            <span class="badge bg-light text-dark" id="disputes-count">0</span>
+        </div>
+        <div class="card-body p-0"><div id="disputes-list" class="small"></div></div>
+    </div>
+}
+
+@* Admin: total outstanding across all users *@
+@if (Model.IsAdmin)
+{
+    <div class="card mb-4" id="admin-outstanding-card" style="display:none">
+        <div class="card-header bill-card-header d-flex justify-content-between align-items-center">
+            <span class="fw-semibold text-white">Outstanding Balances</span>
+            <a href="/Billing" class="btn btn-sm btn-light btn-sm py-0">Manage</a>
+        </div>
+        <div class="card-body">
+            <div class="row g-2 text-center mb-3">
+                <div class="col-4">
+                    <div class="stat-card">
+                        <div class="stat-val text-danger" id="admin-net-owed">—</div>
+                        <div class="stat-lbl">Net Owed</div>
+                    </div>
+                </div>
+                <div class="col-4">
+                    <div class="stat-card">
+                        <div class="stat-val text-success" id="admin-total-credit">—</div>
+                        <div class="stat-lbl">Credit Held</div>
+                    </div>
+                </div>
+                <div class="col-4">
+                    <div class="stat-card">
+                        <div class="stat-val text-warning" id="admin-users-owing">—</div>
+                        <div class="stat-lbl">Users Owing</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="text-muted small fw-semibold mb-1" style="letter-spacing:.04em">
+                CUMULATIVE PER TENANT
+                <span class="fw-normal" style="opacity:.7">— all months, credits netted</span>
+            </div>
+            <div id="admin-balance-list" class="small"></div>
+
+            <div id="admin-apt-summary" class="mt-3" style="display:none">
+                <div class="text-muted small fw-semibold mb-1" style="letter-spacing:.04em">ALL-TIME PER APARTMENT</div>
+                <div id="admin-apt-list" class="small"></div>
+            </div>
+        </div>
+    </div>
+}
+
+@* My billing summary — regular users only *@
+@if (!Model.IsAdmin)
+{
+    <div class="card mb-4">
+        <div class="card-header bill-card-header d-flex justify-content-between align-items-center">
+            <span class="fw-semibold text-white">My Bill — <span id="bill-month"></span></span>
+            <strong style="color:rgba(255,255,255,.9)">€0.50/hr</strong>
+        </div>
+        <div class="card-body">
+            <div class="row g-2 text-center">
+                <div class="col-4">
+                    <div class="stat-card">
+                        <div class="stat-val text-info" id="bill-hours">—</div>
+                        <div class="stat-lbl">Time Used</div>
+                    </div>
+                </div>
+                <div class="col-4">
+                    <div class="stat-card">
+                        <div class="stat-val text-danger" id="bill-due">—</div>
+                        <div class="stat-lbl">This Month</div>
+                    </div>
+                </div>
+                <div class="col-4">
+                    <div class="stat-card">
+                        <div class="stat-val" id="bill-balance">—</div>
+                        <div class="stat-lbl">Paid</div>
+                    </div>
+                </div>
+            </div>
+            @* Single cumulative position across every month — owed or credit, never both *@
+            <div id="bill-net-row" class="mt-3 p-3 rounded text-center" style="display:none">
+                <div class="fw-bold" id="bill-net-amount" style="font-size:1.5rem;line-height:1.15"></div>
+                <div class="text-muted small mt-1" id="bill-net-note"></div>
+                <div class="small mt-2 pt-2" id="bill-net-breakdown" style="border-top:1px solid rgba(0,0,0,.08)"></div>
+            </div>
+            <div id="bill-status" class="text-center mt-3 small"></div>
+            <div class="text-center mt-3">
+                <button class="btn btn-sm btn-outline-secondary" onclick="openMyStatement()">
+                    View full statement
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- My Statement Modal -->
+    <div class="modal fade" id="myStmtModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">My Statement</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="my-stmt-body">
+                    <div class="text-center text-muted py-3">Loading…</div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-sm btn-outline-secondary" onclick="window.print()">Print</button>
+                    <button class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Recent cycles -->
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>@(Model.IsAdmin ? "All Recent Cycles" : "My Recent Cycles")</strong>
+        <a href="@(Model.IsAdmin ? "/Consumption?all=true" : "/Consumption")"
+           class="btn btn-sm btn-outline-secondary py-1">View All</a>
+    </div>
+    <div class="card-body p-0">
+        <table class="table table-hover mb-0">
+            <thead class="table-light">
+                <tr>
+                    @if (Model.IsAdmin) { <th class="text-muted">#</th> }
+                    @if (Model.IsAdmin) { <th>User</th> }
+                    <th>Machine</th>
+                    <th>Started</th>
+                    <th>Duration</th>
+                    @if (Model.IsAdmin) { <th>kWh</th> }
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody id="cycles-tbody">
+                <tr><td colspan="@(Model.IsAdmin ? 6 : 4)" class="text-center text-muted py-4">Loading…</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@section Scripts {
+<script src="~/js/ledger.js" asp-append-version="true"></script>
+<script>
+const COLSPAN    = IS_ADMIN ? 7 : 4;
+const startTimes = { washer: null, dryer: null };
+const avgSeconds = { washer: 60 * 60, dryer: 45 * 60 };
+const prevState  = { washer: null,    dryer: null };   // last known state per machine
+let lastRefreshed = null;
+
+async function fetchStatus() {
+    try {
+        const resp = await fetch('/api/machines/status');
+        if (!resp.ok) return;
+        const { washer, dryer } = await resp.json();
+        updatePanel('washer', washer);
+        updatePanel('dryer',  dryer);
+        lastRefreshed = Date.now();
+    } catch {}
+}
+
+function updatePanel(key, s) {
+    const w    = s.powerWatts ?? 0;
+    const busy = s.cycleRunning;
+    const mine = busy && s.currentUser === MY_NAME;
+
+    // Detect cycle end (plug turned off by monitor) — refresh data + notify owner
+    const prev = prevState[key];
+    if (prev?.cycleRunning && !busy && s.powerWatts <= 0) {
+        loadCycles();
+        loadMyBill();
+        loadMyStats();
+        if (IS_ADMIN) loadAdminStats();
+        // Notify the tenant whose cycle just finished
+        if (prev.currentUser === MY_NAME) {
+            notifyCycleDone(key === 'washer' ? 'Washing Machine' : 'Dryer');
+        }
+    }
+    prevState[key] = s;
+
+    // Plug ON/OFF badge (admin only)
+    if (IS_ADMIN) {
+        const plugBadge = document.getElementById(`plug-badge-${key}`);
+        if (plugBadge) {
+            plugBadge.textContent = s.plugOn ? 'ON' : 'OFF';
+            plugBadge.className   = 'plug-badge ' + (s.plugOn ? 'plug-on' : 'plug-off');
+        }
+    }
+
+    // Power (admin only)
+    if (IS_ADMIN) {
+        document.getElementById(`power-${key}`).textContent = w.toFixed(1) + ' W';
+        document.getElementById(`bar-${key}`).style.width = Math.min(100, (w / 2300) * 100) + '%';
+    }
+
+    // Card busy class
+    const card = document.getElementById(`card-${key}`);
+    card.classList.toggle('busy', busy);
+
+    // Status chip
+    const chip = document.getElementById(`chip-${key}`);
+    const dot  = document.getElementById(`dot-${key}`);
+    const txt  = document.getElementById(`status-${key}`);
+    const sub  = document.getElementById(`badge-${key}`);
+
+    const idle    = s.isIdle ?? false;
+    const claimed = !busy && !!s.currentUser;  // user pressed Start but cycle not detected yet
+
+    if (busy) {
+        const mine = s.currentUser === MY_NAME;
+        chip.className  = 'status-chip busy d-inline-flex mb-2';
+        dot.className   = 'dot on';
+        txt.textContent = 'In Use';
+        sub.textContent = `Busy — ${s.currentUser}`;
+    } else if (!s.plugOn) {
+        // Plug is physically off — always show Off regardless of any pending claim
+        chip.className  = 'status-chip off d-inline-flex mb-2';
+        dot.className   = 'dot off';
+        txt.textContent = 'Off';
+        sub.textContent = 'Available';
+    } else if (claimed) {
+        // Plug is on — waiting for power threshold
+        chip.className  = 'status-chip warming d-inline-flex mb-2';
+        dot.className   = 'dot standby';
+        txt.textContent = idle ? 'Warming Up' : 'Starting';
+        const ago = s.claimedAt ? fmtAgo(new Date(s.claimedAt)) : '';
+        sub.textContent = `${s.currentUser} started${ago ? ' ' + ago : ''}`;
+    } else {
+        chip.className  = 'status-chip available d-inline-flex mb-2';
+        dot.className   = 'dot standby';
+        if (IS_ADMIN && w >= (s.startThresholdW ?? 10)) {
+            txt.textContent = 'Plug ON';
+            sub.textContent = `${w.toFixed(1)}W — no active user`;
+        } else {
+            txt.textContent = 'Idle';
+            sub.textContent = `Available · ${w.toFixed(1)}W standby`;
+        }
+    }
+
+    document.getElementById(`user-${key}`).textContent =
+        (busy || (claimed && s.plugOn)) ? `${busy ? 'Used' : 'Claimed'} by ${s.currentUser}` : '';
+
+    // Elapsed timer
+    startTimes[key] = (busy && s.startedAt) ? new Date(s.startedAt) : null;
+    if (!startTimes[key]) document.getElementById(`elapsed-${key}`).textContent = '';
+
+    // Start button — locked while busy OR while another user has claimed it
+    const myId     = MY_ID;
+    const myClaim  = claimed && s.currentUserId === myId;
+    const startBtn = document.getElementById(`start-${key}`);
+    startBtn.disabled = busy || (claimed && !myClaim);
+    startBtn.title    = busy    ? `Busy — in use by ${s.currentUser}`
+                      : claimed ? `${s.currentUser} already started this machine`
+                      : '';
+
+    // Stop button — admin only
+    document.getElementById(`stop-${key}`).style.display =
+        ((busy || claimed) && IS_ADMIN) ? '' : 'none';
+
+    // Assign button — admin only, shown when plug is on but no user claimed
+    const assignBtn = document.getElementById(`assign-${key}`);
+    if (assignBtn) assignBtn.style.display =
+        (IS_ADMIN && s.plugOn && !busy && !claimed) ? '' : 'none';
+}
+
+function updateElapsed() {
+    // Last refreshed indicator
+    if (lastRefreshed) {
+        const ago = Math.floor((Date.now() - lastRefreshed) / 1000);
+        document.getElementById('last-refreshed').textContent =
+            `Updated ${ago < 5 ? 'just now' : ago + 's ago'}`;
+    }
+
+    for (const key of ['washer', 'dryer']) {
+        const elapsedEl  = document.getElementById(`elapsed-${key}`);
+        const progressEl = document.getElementById(`cycle-progress-${key}`);
+        const barEl      = document.getElementById(`cycle-bar-${key}`);
+
+        if (!startTimes[key]) {
+            if (elapsedEl)  elapsedEl.textContent = '';
+            if (progressEl) progressEl.style.display = 'none';
+            continue;
+        }
+
+        const elapsed = Math.floor((Date.now() - startTimes[key].getTime()) / 1000);
+        const avg     = avgSeconds[key];
+        const pct     = Math.min(100, (elapsed / avg) * 100);
+
+        if (elapsedEl) {
+            const em = Math.floor(elapsed / 60), es = elapsed % 60;
+            elapsedEl.textContent = `${em}m ${String(es).padStart(2,'0')}s`;
+        }
+
+        if (progressEl) progressEl.style.display = '';
+        if (barEl)      barEl.style.width = pct + '%';
+    }
+}
+
+async function startMachine(key) {
+    const btn = document.getElementById(`start-${key}`);
+    const msg = document.getElementById(`msg-${key}`);
+    btn.disabled = true;
+    btn.textContent = 'Starting…';
+    try {
+        const resp = await fetch(`/api/machine/${key}/start`, { method: 'POST' });
+        const data = await resp.json();
+        msg.textContent = resp.ok ? `Started for ${data.username}` : (data.error ?? 'Error');
+        msg.className   = 'mt-2 small text-center ' + (resp.ok ? 'text-success' : 'text-danger');
+        if (resp.ok) { fetchStatus(); loadCycles(); }
+    } catch {
+        msg.textContent = 'Request failed';
+        msg.className   = 'mt-2 small text-center text-danger';
+    } finally {
+        btn.disabled    = false;
+        btn.textContent = key === 'washer' ? 'Start Washing' : 'Start Drying';
+    }
+}
+
+async function plugControl(key, action) {
+    try {
+        await fetch(`/api/admin/machine/${key}/plug/${action}`, { method: 'POST' });
+        setTimeout(fetchStatus, 800);
+    } catch {}
+}
+
+let _assignKey = null;
+const _assignModal = IS_ADMIN ? new bootstrap.Modal(document.getElementById('assignModal')) : null;
+
+async function openAssign(key) {
+    _assignKey = key;
+    const sel = document.getElementById('assign-user-select');
+    sel.innerHTML = '<option>Loading…</option>';
+    _assignModal.show();
+    try {
+        const users = await (await fetch('/api/admin/users')).json();
+        sel.innerHTML = users
+            .filter(u => !u.isAdmin)
+            .map(u => `<option value="${u.id}">${u.username}${u.apartment ? ' · ' + u.apartment : ''}</option>`)
+            .join('');
+    } catch { sel.innerHTML = '<option>Failed to load users</option>'; }
+}
+
+async function submitAssign() {
+    const userId = document.getElementById('assign-user-select').value;
+    if (!userId || !_assignKey) return;
+    try {
+        const resp = await fetch(`/api/admin/machine/${_assignKey}/assign/${userId}`, { method: 'POST' });
+        if (resp.ok) { _assignModal.hide(); setTimeout(fetchStatus, 500); }
+        else { alert('Failed to assign: ' + (await resp.json()).error); }
+    } catch { alert('Connection error'); }
+}
+
+async function stopMachine(key) {
+    const label = key === 'washer' ? 'Washing Machine' : 'Dryer';
+    if (!confirm(`Stop the ${label} and turn off the plug?`)) return;
+    const msg = document.getElementById(`msg-${key}`);
+    document.getElementById(`stop-${key}`).disabled = true;
+    try {
+        const resp = await fetch(`/api/machine/${key}/stop`, { method: 'POST' });
+        msg.textContent = resp.ok ? 'Machine stopped.' : 'Error stopping.';
+        msg.className   = 'mt-2 small text-center ' + (resp.ok ? 'text-success' : 'text-danger');
+        if (resp.ok) { fetchStatus(); loadCycles(); }
+    } catch {
+        msg.textContent = 'Request failed';
+        msg.className   = 'mt-2 small text-center text-danger';
+    } finally {
+        document.getElementById(`stop-${key}`).disabled = false;
+    }
+}
+
+async function loadCycles() {
+    try {
+        const url = IS_ADMIN ? '/api/consumption/all' : '/api/consumption/my';
+        const [recordsResp, statusResp] = await Promise.all([fetch(url), fetch('/api/machines/status')]);
+        const records = recordsResp.ok ? await recordsResp.json() : [];
+        const status  = statusResp.ok  ? await statusResp.json()  : null;
+
+        // Prepend live in-progress entries for any claimed machine not yet in the DB
+        const live = [];
+        if (status) {
+            for (const [key, s] of Object.entries(status)) {
+                if (!s.currentUser) continue;
+                // Non-admin users only see their own machines
+                if (!IS_ADMIN && s.currentUser !== MY_NAME) continue;
+                const machineName  = key === 'dryer' ? 'Dryer' : 'Washer';
+                const alreadyInDb  = records.some(r => r.endTime == null && r.machineType === machineName);
+                if (!alreadyInDb) {
+                    live.push({
+                        machineType:   machineName,
+                        username:      s.currentUser,
+                        startTime:     s.startedAt,
+                        endTime:       null,
+                        energyUsedKWh: null,
+                        _liveStatus:   s.cycleRunning ? 'running' : 'warming'
+                    });
+                }
+            }
+        }
+
+        const all   = [...live, ...records];
+        const tbody = document.getElementById('cycles-tbody');
+        if (!all.length) {
+            tbody.innerHTML = `<tr><td colspan="${COLSPAN}" class="text-center text-muted py-4">No cycles yet</td></tr>`;
+            return;
+        }
+        tbody.innerHTML = all.slice(0, 10).map(r => {
+            const isWasher     = r.machineType !== 'Dryer';
+            const machineBadge = isWasher
+                ? '<span class="badge-washer">Washer</span>'
+                : '<span class="badge-dryer">Dryer</span>';
+            const started   = r.startTime
+                ? new Date(r.startTime).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})
+                : '—';
+            const liveStatus = r._liveStatus;
+            const durSec    = r.endTime ? (new Date(r.endTime) - new Date(r.startTime)) / 1000 : 0;
+            const durWarn   = r.endTime && durSec > 4 * 3600 ? ' <span title="Cycle unusually long (>4h)" style="cursor:help">&#9888;&#65039;</span>' : '';
+            const dur       = r.endTime
+                ? fmtDur(durSec) + durWarn
+                : `<em class="text-muted">${liveStatus === 'warming' ? 'Warming Up' : 'Running'}</em>`;
+            const kwh       = r.energyUsedKWh != null ? r.energyUsedKWh.toFixed(3) : '—';
+            const badge     = r.endTime
+                ? '<span class="badge bg-success">Done</span>'
+                : liveStatus === 'warming'
+                    ? '<span class="badge bg-info text-dark">Warming Up</span>'
+                    : '<span class="badge bg-warning text-dark">Running</span>';
+            const idCol     = IS_ADMIN ? `<td class="text-muted" style="font-size:.75rem">${r.id ?? '—'}</td>` : '';
+            const userCol   = IS_ADMIN ? `<td><span class="badge-apt px-2 py-1">${r.username}</span></td>` : '';
+            const energyCol = IS_ADMIN ? `<td>${kwh}</td>` : '';
+            return `<tr>${idCol}${userCol}<td>${machineBadge}</td><td>${started}</td><td>${dur}</td>${energyCol}<td>${badge}</td></tr>`;
+        }).join('');
+    } catch {}
+}
+
+function fmtDur(s) {
+    const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), sec = Math.floor(s%60);
+    return h > 0 ? `${h}h ${m}m` : `${m}m ${String(sec).padStart(2,'0')}s`;
+}
+
+function fmtAgo(date) {
+    const sec = Math.floor((Date.now() - date.getTime()) / 1000);
+    if (sec < 60)  return `${sec}s ago`;
+    if (sec < 3600) return `${Math.floor(sec/60)}min ago`;
+    return `${Math.floor(sec/3600)}h ago`;
+}
+
+async function loadMyBill() {
+    if (IS_ADMIN) return;
+    const month = new Date().toISOString().slice(0,7);
+    document.getElementById('bill-month').textContent =
+        new Date(month+'-02').toLocaleString('default',{month:'long',year:'numeric'});
+    try {
+        const [b, history] = await Promise.all([
+            fetch(`/api/billing/my/${month}`).then(r => r.json()),
+            fetch('/api/billing/my/history').then(r => r.json())
+        ]);
+
+        if (b) {
+            const min = Math.round(b.totalHours * 60);
+            const hh  = Math.floor(min / 60), mm = min % 60;
+            document.getElementById('bill-hours').textContent = hh > 0 ? `${hh}h ${mm}m` : `${mm}m`;
+            document.getElementById('bill-due').textContent   = `€${b.amountDue.toFixed(2)}`;
+            const balEl = document.getElementById('bill-balance');
+            balEl.textContent = `€${Math.max(0, b.amountPaid).toFixed(2)}`;
+            balEl.className   = 'stat-val ' + (b.fullyPaid ? 'text-success' : 'text-muted');
+            document.getElementById('bill-status').innerHTML = b.fullyPaid
+                ? '<span class="badge bg-success px-3 py-2">Paid — Thank you!</span>'
+                : b.amountPaid > 0
+                    ? `<span class="badge bg-warning text-dark px-3 py-2">Partial — €${b.amountPaid.toFixed(2)} received</span>`
+                    : b.amountDue > 0
+                        ? '<span class="badge bg-danger px-3 py-2">Payment pending</span>'
+                        : '<span class="badge bg-secondary px-3 py-2">No usage this month</span>';
+        }
+
+        // Cumulative position across ALL months: everything charged vs everything paid.
+        // Overpaid months offset unpaid ones, so this is a single figure — owed or credit.
+        const netRow = document.getElementById('bill-net-row');
+        if (history && history.length) {
+            const totalDue  = history.reduce((s, h) => s + h.amountDue,  0);
+            const totalPaid = history.reduce((s, h) => s + h.amountPaid, 0);
+            const net       = Math.round((totalDue - totalPaid) * 100) / 100;
+
+            const owes = net >  0.001;
+            const inCr = net < -0.001;
+
+            netRow.style.background = owes ? 'rgba(198,40,40,.08)' : 'rgba(27,94,32,.08)';
+            netRow.style.border     = owes ? '1px solid rgba(198,40,40,.25)' : '1px solid rgba(27,94,32,.25)';
+
+            const amtEl = document.getElementById('bill-net-amount');
+            amtEl.className   = 'fw-bold ' + (owes ? 'text-danger' : 'text-success');
+            amtEl.textContent = owes ? `You owe €${net.toFixed(2)}`
+                              : inCr ? `€${Math.abs(net).toFixed(2)} in credit`
+                                     : 'All settled';
+
+            document.getElementById('bill-net-note').textContent = owes
+                ? 'Total still owed across all months — please pay your admin'
+                : inCr
+                    ? 'You have paid ahead — this rolls over to next month'
+                    : 'Nothing owed. Thank you!';
+
+            document.getElementById('bill-net-breakdown').innerHTML =
+                `<span class="text-muted">Charged <strong>€${totalDue.toFixed(2)}</strong>
+                 · Paid <strong>€${totalPaid.toFixed(2)}</strong>
+                 over ${history.length} month${history.length === 1 ? '' : 's'}</span>`;
+
+            netRow.style.display = '';
+        } else {
+            netRow.style.display = 'none';
+        }
+    } catch {}
+}
+
+// Tenant's own statement, rendered as a bank-style transaction ledger.
+async function openMyStatement() {
+    const modal = new bootstrap.Modal(document.getElementById('myStmtModal'));
+    const body  = document.getElementById('my-stmt-body');
+    body.innerHTML = '<div class="text-center text-muted py-3">Loading…</div>';
+    modal.show();
+    try {
+        const rows = await (await fetch('/api/my/ledger')).json();
+        renderLedgerInto(body, rows, { forTenant: true });
+    } catch {
+        body.innerHTML = '<div class="text-center text-danger py-3">Failed to load statement</div>';
+    }
+}
+
+
+
+// Feature 2 + 5 — load user stats (avg durations + month summary)
+async function loadMyStats() {
+    if (IS_ADMIN) return;
+    const month = new Date().toISOString().slice(0, 7);
+    try {
+        const stats = await (await fetch(`/api/consumption/mystats/${month}`)).json();
+
+        // Feature 2: update avg cycle seconds for estimated finish
+        for (const s of stats) {
+            if (s.avgSeconds > 0) {
+                const key = s.machineType === 'Dryer' ? 'dryer' : 'washer';
+                avgSeconds[key] = s.avgSeconds;
+            }
+        }
+
+        // Feature 5: month summary strip
+        const strip = document.getElementById('month-strip');
+        if (!strip) return;
+
+        const monthLabel = new Date(month + '-02')
+            .toLocaleString('default', { month: 'long', year: 'numeric' });
+        document.getElementById('strip-month').textContent = monthLabel;
+
+        const washerStat = stats.find(s => s.machineType !== 'Dryer');
+        const dryerStat  = stats.find(s => s.machineType === 'Dryer');
+        document.getElementById('strip-washer').textContent =
+            `Washer ${washerStat?.monthCycles ?? 0}×`;
+        document.getElementById('strip-dryer').textContent =
+            `Dryer ${dryerStat?.monthCycles ?? 0}×`;
+
+        // Fetch bill for the due amount
+        const b = await (await fetch(`/api/billing/my/${month}`)).json();
+        if (b) {
+            const dueEl = document.getElementById('strip-due');
+            if (b.fullyPaid) {
+                dueEl.innerHTML = '<span style="color:#2e7d32;font-weight:700">✓ Paid</span>';
+            } else {
+                dueEl.innerHTML = `Due: <strong>€${b.amountDue.toFixed(2)}</strong>`;
+                dueEl.style.color = b.amountDue > 0 ? '#c62828' : '#555';
+            }
+        }
+
+        strip.style.display = 'flex';
+    } catch {}
+}
+
+async function loadAdminStats() {
+    if (!IS_ADMIN) return;
+    const month = new Date().toISOString().slice(0, 7);
+    try {
+        const bills = await (await fetch(`/api/admin/billing/${month}`)).json();
+        const cycles      = bills.reduce((s, b) => s + b.cycleCount, 0);
+        const totalHours  = bills.reduce((s, b) => s + b.totalHours, 0);
+        const totalDue    = bills.reduce((s, b) => s + b.amountDue, 0);
+        const outstanding = bills.reduce((s, b) => s + Math.max(0, b.balance), 0);
+        document.getElementById('adm-cycles').textContent      = cycles;
+        const totalMin = Math.round(totalHours * 60);
+        const admHH = Math.floor(totalMin / 60), admMM = totalMin % 60;
+        document.getElementById('adm-hours').textContent = admHH > 0 ? `${admHH}h ${admMM}m` : `${admMM}m`;
+        document.getElementById('adm-due').textContent         = '€' + totalDue.toFixed(2);
+        document.getElementById('adm-outstanding').textContent = '€' + outstanding.toFixed(2);
+    } catch {}
+}
+
+// Request notification permission quietly on first load
+if ('Notification' in window && Notification.permission === 'default') {
+    Notification.requestPermission();
+}
+
+function notifyCycleDone(machineName) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    new Notification('Laundry done! 🧺', {
+        body: `Your ${machineName} cycle has finished. Time to collect your laundry!`,
+        icon: '/favicon.ico',
+        tag:  'cycle-done-' + machineName   // replaces any previous notification for same machine
+    });
+}
+
+async function loadFinancialSummary() {
+    if (!IS_ADMIN) return;
+    try {
+        const d = await (await fetch('/api/admin/financial-summary')).json();
+        document.getElementById('fin-kwh').textContent       = d.totalKwh.toFixed(3) + ' kWh';
+        document.getElementById('fin-real-cost').textContent = '€' + d.realCost.toFixed(2);
+        document.getElementById('fin-collected').textContent = '€' + d.totalCollected.toFixed(2);
+        const profEl = document.getElementById('fin-profit');
+        profEl.textContent  = (d.profit >= 0 ? '+' : '') + '€' + d.profit.toFixed(2);
+        profEl.className    = 'stat-val ' + (d.profit >= 0 ? 'text-success' : 'text-danger');
+    } catch {}
+}
+
+// Admin-only: disputes needing a decision, with the same actions the Telegram buttons use.
+async function loadDisputes() {
+    if (!IS_ADMIN) return;
+    try {
+        const list = await (await fetch('/api/admin/reports')).json();
+        const card = document.getElementById('disputes-card');
+        if (!list || !list.length) { card.style.display = 'none'; return; }
+
+        document.getElementById('disputes-count').textContent = list.length;
+        const fmtDt = d => new Date(d).toLocaleString('default',
+            { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+        document.getElementById('disputes-list').innerHTML = list.map(r => {
+            const mins   = r.duration ? Math.round(r.duration.totalMinutes ?? 0) : 0;
+            const owner  = r.ownerUsername || r.username;
+            const under  = r.status === 'resolving'
+                ? ' <span class="badge bg-info text-dark">under review</span>' : '';
+            const when   = r.startTime ? fmtDt(r.startTime) : 'cycle removed';
+            return `<div class="px-3 py-2 border-bottom" id="dispute-${r.id}">
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                    <div>
+                        <strong>#${r.id}</strong> · ${esc(owner)}
+                        <span class="text-muted">${esc(r.apartment || '')}</span>${under}
+                        <div class="text-muted">${esc(r.machineType || 'Cycle')} · ${when} · ${mins} min</div>
+                        <div class="text-muted">💬 ${esc(r.comment)}</div>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-1 mt-2">
+                    <button class="btn btn-sm btn-outline-secondary py-0" onclick="resolveDispute(${r.id},'trim',15)">−15 min</button>
+                    <button class="btn btn-sm btn-outline-secondary py-0" onclick="resolveDispute(${r.id},'trim',30)">−30 min</button>
+                    <button class="btn btn-sm btn-outline-secondary py-0" onclick="promptTrim(${r.id})">−custom</button>
+                    <button class="btn btn-sm btn-outline-danger py-0"    onclick="resolveDispute(${r.id},'delete')">Delete cycle</button>
+                    <button class="btn btn-sm btn-outline-success py-0"   onclick="resolveDispute(${r.id},'dismiss')">Dismiss</button>
+                </div>
+            </div>`;
+        }).join('');
+        card.style.display = '';
+    } catch { /* non-critical panel */ }
+}
+
+function promptTrim(id) {
+    const v = prompt('Minutes to remove from this cycle:');
+    const n = parseInt(v, 10);
+    if (Number.isFinite(n) && n > 0) resolveDispute(id, 'trim', n);
+}
+
+async function resolveDispute(id, action, minutes) {
+    if (action === 'delete' &&
+        !confirm('Delete this cycle permanently? This cannot be undone and will change the tenant’s bill.')) return;
+
+    const row = document.getElementById('dispute-' + id);
+    if (row) row.style.opacity = '.5';
+    try {
+        const resp = await fetch(`/api/admin/reports/${id}/action`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action, minutes })
+        });
+        if (!resp.ok) { alert('Action failed'); if (row) row.style.opacity = ''; return; }
+        loadDisputes();
+        loadAdminOutstanding();   // balances change when a charge is removed
+    } catch {
+        alert('Connection error');
+        if (row) row.style.opacity = '';
+    }
+}
+
+function esc(s) {
+    return (s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// Blocking notice for tenants: no backdrop dismiss, no Escape, no close button —
+// it stays until "I understand" is pressed, and the ack is recorded server side.
+let _announceId = null;
+
+async function loadAnnouncement() {
+    if (IS_ADMIN) return;
+    const el = document.getElementById('announceModal');
+    if (!el) return;
+    try {
+        const a = await (await fetch('/api/my/announcement')).json();
+        if (!a || !a.id) return;
+        _announceId = a.id;
+        document.getElementById('announce-title').textContent = a.title;
+
+        // Body is admin-authored plain text: escape it, then render blank-line-separated
+        // paragraphs and "- " bullets.
+        const esc2 = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const lines = String(a.body).split(/\r?\n/).map(l => l.trim());
+        document.getElementById('announce-body').innerHTML = lines
+            .map((t, i) => {
+                if (!t) return '';
+                if (t.startsWith('- '))
+                    return '<div class="d-flex gap-2 mb-1"><span class="text-primary">&bull;</span>'
+                         + '<span>' + esc2(t.slice(2)) + '</span></div>';
+                // A plain line immediately followed by a bullet is a section heading.
+                return (lines[i + 1] || '').startsWith('- ')
+                    ? '<div class="fw-bold mt-3 mb-2 pb-1" style="border-bottom:1px solid #e3e8f2">'
+                      + esc2(t) + '</div>'
+                    : '<p class="mb-2">' + esc2(t) + '</p>';
+            })
+            .join('');
+
+        new bootstrap.Modal(el).show();
+    } catch { /* never block the dashboard on this */ }
+}
+
+async function ackAnnouncement() {
+    const btn = document.getElementById('announce-ack');
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+    try {
+        await fetch('/api/my/announcement/' + _announceId + '/ack', { method: 'POST' });
+        const el = document.getElementById('announceModal');
+        const inst = bootstrap.Modal.getInstance(el);
+        if (inst) inst.hide();
+    } catch {
+        btn.disabled = false;
+        btn.textContent = 'I understand';
+    }
+}
+
+async function loadAdminOutstanding() {
+    if (!IS_ADMIN) return;
+    try {
+        const [balances, aptData] = await Promise.all([
+            fetch('/api/admin/billing/balances').then(r => r.json()),
+            fetch('/api/admin/billing/apt-summary').then(r => r.json())
+        ]);
+
+        const card = document.getElementById('admin-outstanding-card');
+        card.style.display = '';
+
+        // Cumulative position: credits already netted against debts per tenant.
+        const list       = balances || [];
+        const netOwed    = list.reduce((s, b) => s + b.owed,   0);
+        const netCredit  = list.reduce((s, b) => s + b.credit, 0);
+        const usersOwing = list.filter(b => b.owed > 0.001).length;
+
+        document.getElementById('admin-net-owed').textContent     = `€${netOwed.toFixed(2)}`;
+        document.getElementById('admin-total-credit').textContent = `€${netCredit.toFixed(2)}`;
+        document.getElementById('admin-users-owing').textContent  = usersOwing;
+
+        const fmtMo = m => new Date(m + '-02').toLocaleString('default', {month:'short', year:'2-digit'});
+
+        // Show anyone with a non-zero position; settled tenants are noise here.
+        const active = list.filter(b => Math.abs(b.net) > 0.001);
+        if (active.length) {
+            const rows = active
+                .sort((a, b) => b.net - a.net)   // biggest debtors first, credits last
+                .map(b => {
+                    // Only the months that actually move the needle
+                    const parts = (b.months || [])
+                        .filter(m => Math.abs(m.balance) > 0.001)
+                        .map(m => m.balance > 0
+                            ? `${fmtMo(m.month)} €${m.balance.toFixed(2)}`
+                            : `${fmtMo(m.month)} −€${Math.abs(m.balance).toFixed(2)}`)
+                        .join(' · ');
+                    const badge = b.net > 0.001
+                        ? `<span class="text-danger fw-bold ms-3 text-nowrap">€${b.net.toFixed(2)} owed</span>`
+                        : `<span class="text-success fw-bold ms-3 text-nowrap">+€${Math.abs(b.net).toFixed(2)} credit</span>`;
+                    const archived = b.isArchived
+                        ? ' <span class="badge bg-secondary" style="font-size:.62em;vertical-align:middle">moved out</span>'
+                        : '';
+                    return `<div class="d-flex justify-content-between align-items-start py-1 border-bottom">
+                        <span>
+                            <strong>${b.username}</strong> <span class="text-muted">${b.apartment || '—'}</span>${archived}
+                            <span class="d-block text-muted" style="font-size:.78em">
+                                due €${b.totalDue.toFixed(2)} · paid €${b.totalPaid.toFixed(2)}${parts ? ' — ' + parts : ''}
+                            </span>
+                        </span>
+                        ${badge}
+                    </div>`;
+                });
+            document.getElementById('admin-balance-list').innerHTML = rows.join('');
+        } else {
+            document.getElementById('admin-balance-list').innerHTML =
+                '<div class="text-success py-1">Everyone is settled up.</div>';
+        }
+
+        // All-time per-apartment summary
+        if (aptData && aptData.length) {
+            document.getElementById('admin-apt-summary').style.display = '';
+            const aptRows = aptData.map(a => {
+                const isCredit = a.net > 0.001;
+                const isOwed   = a.net < -0.001;
+                const netLabel = isCredit
+                    ? `<span class="text-success fw-bold">+€${a.net.toFixed(2)} credit</span>`
+                    : isOwed
+                        ? `<span class="text-danger fw-bold">€${Math.abs(a.net).toFixed(2)} owed</span>`
+                        : `<span class="text-success">Settled</span>`;
+                return `<div class="d-flex justify-content-between align-items-center py-1 border-bottom">
+                    <span><strong>${a.apartment}</strong>
+                    <span class="text-muted ms-2" style="font-size:.8em">due €${a.totalDue.toFixed(2)} · paid €${a.totalPaid.toFixed(2)}</span></span>
+                    <span class="ms-3 text-nowrap">${netLabel}</span>
+                </div>`;
+            });
+            document.getElementById('admin-apt-list').innerHTML = aptRows.join('');
+        }
+    } catch {}
+}
+
+async function runBackup() {
+    const btn = document.getElementById('backup-btn');
+    const msg = document.getElementById('backup-msg');
+    btn.disabled = true;
+    btn.innerHTML = btn.innerHTML.replace('Backup', 'Backing up…');
+    msg.style.display = '';
+    msg.className = 'small ms-2 text-muted';
+    msg.textContent = 'Running…';
+    try {
+        const resp = await fetch('/api/admin/backup', { method: 'POST' });
+        if (resp.ok) {
+            msg.className = 'small ms-2 text-success';
+            msg.textContent = 'Backed up ✓';
+        } else {
+            const err = await resp.text();
+            msg.className = 'small ms-2 text-danger';
+            msg.textContent = 'Failed: ' + (err || resp.status);
+        }
+    } catch {
+        msg.className = 'small ms-2 text-danger';
+        msg.textContent = 'Request error';
+    }
+    btn.innerHTML = btn.innerHTML.replace('Backing up…', 'Backup');
+    btn.disabled = false;
+    setTimeout(() => { msg.style.display = 'none'; }, 6000);
+}
+
+fetchStatus();
+loadCycles();
+loadMyBill();
+loadMyStats();
+loadAdminStats();
+loadAdminOutstanding();
+loadDisputes();
+loadFinancialSummary();
+loadAnnouncement();
+setInterval(fetchStatus,   5000);
+setInterval(updateElapsed, 1000);
+setInterval(loadCycles,   30000);
+</script>
+}

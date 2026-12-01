@@ -1,0 +1,406 @@
+@page
+@model TrackWashingMachine.Pages.Admin.UsersModel
+@{
+    ViewData["Title"] = "User Management";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+    <h4 class="mb-0">User Management</h4>
+    <button class="btn btn-primary btn-sm" onclick="openCreate()">+ New User</button>
+</div>
+
+<!-- Users: table on desktop, cards on mobile.
+     Five per-row actions cannot fit a phone as a table column - they clipped and
+     stretched each row to full screen height. On small screens each user becomes a
+     card and the actions move behind a single menu button. -->
+<div class="card mb-4 d-none d-lg-block">
+    <div class="card-body p-0 table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Username</th>
+                    <th>Apartment</th>
+                    <th>Role</th>
+                    <th>Member Since</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="users-tbody">
+                <tr><td colspan="5" class="text-center text-muted py-3">Loading...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div id="users-cards" class="d-lg-none mb-4">
+    <div class="text-center text-muted py-3">Loading...</div>
+</div>
+
+<!-- Create / Edit Modal -->
+<div class="modal fade" id="userModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modal-title">New User</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="modal-error" class="alert alert-danger d-none"></div>
+                <input type="hidden" id="edit-id" value="" />
+
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Username</label>
+                    <input id="f-username" type="text" class="form-control" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Apartment</label>
+                    <select id="f-apartment" class="form-select">
+                        <option value="">— None —</option>
+                        <option value="Apt 1">Apt 1</option>
+                        <option value="Apt 2">Apt 2</option>
+                        <option value="Apt 3">Apt 3</option>
+                    </select>
+                </div>
+                <div class="mb-3" id="pw-field">
+                    <label class="form-label fw-semibold">Password <span id="pw-hint" class="text-muted small">(required)</span></label>
+                    <input id="f-password" type="password" class="form-control" autocomplete="new-password" />
+                </div>
+                <div class="form-check mb-2">
+                    <input id="f-admin" type="checkbox" class="form-check-input" />
+                    <label for="f-admin" class="form-check-label">Admin</label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button id="modal-save" class="btn btn-primary" onclick="saveUser()">Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Change Password Modal -->
+<div class="modal fade" id="pwModal" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Change Password</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="pw-error" class="alert alert-danger d-none"></div>
+                <input type="hidden" id="pw-user-id" />
+                <div class="mb-3">
+                    <label class="form-label">New Password</label>
+                    <input id="pw-new" type="password" class="form-control" autocomplete="new-password" />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button class="btn btn-warning" onclick="savePassword()">Update</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Settle Debts Modal -->
+<div class="modal fade" id="settleModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-warning-subtle">
+                <h5 class="modal-title" id="settle-title">Settle Debts</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="settle-err" class="alert alert-danger d-none"></div>
+                <div id="settle-body"></div>
+            </div>
+            <div class="modal-footer" id="settle-footer">
+                <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button class="btn btn-warning" onclick="submitSettle()">Record Settlement</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+const userModal = new bootstrap.Modal(document.getElementById('userModal'));
+const pwModal   = new bootstrap.Modal(document.getElementById('pwModal'));
+
+async function loadUsers() {
+    const resp = await fetch('/api/admin/users');
+    if (!resp.ok) return;
+    const users = await resp.json();
+
+    const tbody = document.getElementById('users-tbody');
+    const cards = document.getElementById('users-cards');
+    if (!users.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-3">No users</td></tr>';
+        cards.innerHTML = '<div class="text-center text-muted py-3">No users</div>';
+        return;
+    }
+    tbody.innerHTML = users.map(u => {
+        const since      = u.createdAt
+            ? new Date(u.createdAt).toLocaleDateString('default', { day: '2-digit', month: 'short', year: 'numeric' })
+            : '—';
+        const archivedOn = u.archivedAt
+            ? new Date(u.archivedAt).toLocaleDateString('default', { day: '2-digit', month: 'short', year: 'numeric' })
+            : null;
+        const rowStyle   = u.isArchived ? 'opacity:.55' : '';
+        const archiveBtn = u.isArchived
+            ? `<button class="btn btn-sm btn-outline-success me-1" onclick="restoreUser(${u.id}, '${esc(u.username)}')">Restore</button>`
+            : `<button class="btn btn-sm btn-outline-secondary me-1" onclick="archiveUser(${u.id}, '${esc(u.username)}')">Move Out</button>`;
+        return `<tr style="${rowStyle}">
+            <td>
+                <strong>${esc(u.username)}</strong>
+                ${u.isArchived ? `<span class="badge bg-secondary ms-1">Archived${archivedOn ? ' ' + archivedOn : ''}</span>` : ''}
+            </td>
+            <td>${u.apartment ? `<span class="badge-apt px-2 py-1">${esc(u.apartment)}</span>` : '<span class="text-muted">—</span>'}</td>
+            <td>${u.isAdmin ? '<span class="badge bg-danger">Admin</span>' : '<span class="badge bg-secondary">User</span>'}</td>
+            <td class="text-muted small">${since}</td>
+            <td>
+                ${!u.isArchived ? `<button class="btn btn-sm btn-outline-primary me-1" onclick="openEdit(${u.id}, '${esc(u.username)}', '${esc(u.apartment)}', ${u.isAdmin})">Edit</button>` : ''}
+                ${!u.isArchived ? `<button class="btn btn-sm btn-outline-warning me-1" onclick="openPw(${u.id})">Password</button>` : ''}
+                ${archiveBtn}
+                <button class="btn btn-sm btn-outline-info me-1" onclick="openSettle(${u.id}, '${esc(u.username)}')">Settle</button>
+                <button class="btn btn-sm btn-outline-danger" onclick="deleteUser(${u.id}, '${esc(u.username)}')">Delete</button>
+            </td>
+        </tr>`;
+    }).join('');
+
+    // Same data, phone-shaped.
+    cards.innerHTML = users.map(u => {
+        const since = u.createdAt
+            ? new Date(u.createdAt).toLocaleDateString('default', { day: '2-digit', month: 'short', year: 'numeric' })
+            : '—';
+        const archivedOn = u.archivedAt
+            ? new Date(u.archivedAt).toLocaleDateString('default', { day: '2-digit', month: 'short', year: 'numeric' })
+            : null;
+        return userCard(u, since, archivedOn);
+    }).join('');
+}
+
+// Mobile card for one user. The five actions live in a dropdown so the row stays one
+// line tall instead of stacking five clipped buttons down the screen.
+function userCard(u, since, archivedOn) {
+    const name = esc(u.username);
+    const apt  = u.apartment
+        ? `<span class="badge-apt px-2 py-1">${esc(u.apartment)}</span>`
+        : '<span class="text-muted small">no apartment</span>';
+    const role = u.isAdmin
+        ? '<span class="badge bg-danger">Admin</span>'
+        : '<span class="badge bg-secondary">User</span>';
+    const archived = u.isArchived
+        ? `<span class="badge bg-secondary">Moved out${archivedOn ? ' ' + archivedOn : ''}</span>`
+        : '';
+
+    const item = (label, cls, onclick) =>
+        `<li><button class="dropdown-item ${cls}" onclick="${onclick}">${label}</button></li>`;
+
+    const actions = [
+        !u.isArchived ? item('Edit', '', `openEdit(${u.id}, '${name}', '${esc(u.apartment)}', ${u.isAdmin})`) : '',
+        !u.isArchived ? item('Change password', '', `openPw(${u.id})`) : '',
+        u.isArchived
+            ? item('Restore tenant', 'text-success', `restoreUser(${u.id}, '${name}')`)
+            : item('Mark moved out', '', `archiveUser(${u.id}, '${name}')`),
+        item('Settle debts', '', `openSettle(${u.id}, '${name}')`),
+        '<li><hr class="dropdown-divider"></li>',
+        item('Delete user', 'text-danger', `deleteUser(${u.id}, '${name}')`)
+    ].join('');
+
+    return `
+    <div class="card mb-2" style="${u.isArchived ? 'opacity:.6' : ''}">
+        <div class="card-body py-2 px-3">
+            <div class="d-flex align-items-start gap-2">
+                <div class="flex-grow-1 min-w-0">
+                    <div class="fw-bold text-truncate">${name}</div>
+                    <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                        ${apt} ${role} ${archived}
+                    </div>
+                    <div class="text-muted" style="font-size:.75rem">Member since ${since}</div>
+                </div>
+                <div class="dropdown flex-shrink-0">
+                    <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="dropdown"
+                            aria-expanded="false" aria-label="Actions for ${name}">
+                        &#8942;
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">${actions}</ul>
+                </div>
+            </div>
+        </div>
+    </div>`;
+}
+
+
+function openCreate() {
+    document.getElementById('modal-title').textContent = 'New User';
+    document.getElementById('edit-id').value = '';
+    document.getElementById('f-username').value = '';
+    document.getElementById('f-password').value = '';
+    document.getElementById('f-apartment').value = '';
+    document.getElementById('f-admin').checked = false;
+    document.getElementById('pw-hint').textContent = '(required)';
+    document.getElementById('modal-error').classList.add('d-none');
+    userModal.show();
+}
+
+function openEdit(id, username, apartment, isAdmin) {
+    document.getElementById('modal-title').textContent = 'Edit User';
+    document.getElementById('edit-id').value = id;
+    document.getElementById('f-username').value = username;
+    document.getElementById('f-apartment').value = apartment || '';
+    document.getElementById('f-password').value = '';
+    document.getElementById('f-admin').checked = isAdmin;
+    document.getElementById('pw-hint').textContent = '(leave blank to keep)';
+    document.getElementById('modal-error').classList.add('d-none');
+    userModal.show();
+}
+
+function openPw(id) {
+    document.getElementById('pw-user-id').value = id;
+    document.getElementById('pw-new').value = '';
+    document.getElementById('pw-error').classList.add('d-none');
+    pwModal.show();
+}
+
+async function saveUser() {
+    const id       = document.getElementById('edit-id').value;
+    const username = document.getElementById('f-username').value.trim();
+    const password = document.getElementById('f-password').value;
+    const apartment= document.getElementById('f-apartment').value;
+    const isAdmin  = document.getElementById('f-admin').checked;
+    const errEl    = document.getElementById('modal-error');
+
+    if (!username) { showErr(errEl, 'Username is required'); return; }
+    if (!id && !password) { showErr(errEl, 'Password is required for new users'); return; }
+
+    const isEdit = !!id;
+    const url    = isEdit ? `/api/admin/users/${id}` : '/api/admin/users';
+    const method = isEdit ? 'PUT' : 'POST';
+    const body   = isEdit
+        ? { username, apartment, isAdmin, newPassword: password || null }
+        : { username, password, apartment, isAdmin };
+
+    const resp = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+    });
+
+    if (resp.ok) {
+        userModal.hide();
+        loadUsers();
+    } else {
+        const data = await resp.json().catch(() => ({}));
+        showErr(errEl, data.error ?? 'Failed to save user');
+    }
+}
+
+async function savePassword() {
+    const id  = document.getElementById('pw-user-id').value;
+    const pwd = document.getElementById('pw-new').value;
+    const err = document.getElementById('pw-error');
+    if (!pwd) { showErr(err, 'Enter a new password'); return; }
+
+    const resp = await fetch(`/api/admin/users/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ newPassword: pwd, isAdmin: false })
+    });
+    if (resp.ok) { pwModal.hide(); }
+    else { showErr(err, 'Failed to update password'); }
+}
+
+async function archiveUser(id, username) {
+    if (!confirm(`Mark "${username}" as moved out?\n\nThey will be hidden from billing but their history and outstanding balance are preserved.`)) return;
+    const resp = await fetch(`/api/admin/users/${id}/archive`, { method: 'POST' });
+    if (resp.ok) loadUsers();
+    else alert((await resp.json().catch(() => ({}))).error ?? 'Failed');
+}
+
+async function restoreUser(id, username) {
+    if (!confirm(`Restore "${username}" as active tenant?`)) return;
+    const resp = await fetch(`/api/admin/users/${id}/unarchive`, { method: 'POST' });
+    if (resp.ok) loadUsers();
+    else alert('Failed');
+}
+
+async function deleteUser(id, username) {
+    if (!confirm(`Delete user "${username}"? Their consumption history will remain.`)) return;
+    const resp = await fetch(`/api/admin/users/${id}`, { method: 'DELETE' });
+    if (resp.ok) loadUsers();
+    else {
+        const data = await resp.json().catch(() => ({}));
+        alert(data.error ?? 'Failed to delete user');
+    }
+}
+
+let settleModal, settleUserId = null;
+
+async function openSettle(id, username) {
+    settleUserId = id;
+    document.getElementById('settle-title').textContent = `Settle Debts — ${username}`;
+    document.getElementById('settle-body').innerHTML = '<p class="text-muted">Loading…</p>';
+    document.getElementById('settle-err').classList.add('d-none');
+    settleModal.show();
+
+    const resp = await fetch(`/api/admin/users/${id}/outstanding`);
+    const months = await resp.json();
+
+    if (!months.length) {
+        document.getElementById('settle-body').innerHTML = '<p class="text-success fw-semibold">No outstanding balance.</p>';
+        document.getElementById('settle-footer').classList.add('d-none');
+        return;
+    }
+    document.getElementById('settle-footer').classList.remove('d-none');
+
+    const total = months.reduce((s, m) => s + Math.round((m.amountDue - m.amountPaid) * 100) / 100, 0);
+    const fmt = v => '€' + v.toFixed(2);
+    const rows = months.map(m => {
+        const bal = Math.round((m.amountDue - m.amountPaid) * 100) / 100;
+        return `<tr>
+            <td>${m.month}</td>
+            <td>${fmt(m.amountDue)}</td>
+            <td>${fmt(m.amountPaid)}</td>
+            <td class="fw-semibold text-danger">${fmt(bal)}</td>
+        </tr>`;
+    }).join('');
+
+    document.getElementById('settle-body').innerHTML = `
+        <table class="table table-sm mb-3">
+            <thead><tr><th>Month</th><th>Due</th><th>Paid</th><th>Balance</th></tr></thead>
+            <tbody>${rows}</tbody>
+            <tfoot><tr class="table-warning fw-bold"><td colspan="3">Total Outstanding</td><td>${fmt(total)}</td></tr></tfoot>
+        </table>
+        <div class="mb-3">
+            <label class="form-label fw-semibold">Amount to Settle (€)</label>
+            <input id="settle-amount" type="number" step="0.01" min="0" class="form-control" value="${total.toFixed(2)}" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label fw-semibold">Notes</label>
+            <input id="settle-notes" type="text" class="form-control" placeholder="e.g. Move-out settlement" value="Move-out settlement" />
+        </div>`;
+}
+
+async function submitSettle() {
+    const amount = parseFloat(document.getElementById('settle-amount').value);
+    const notes  = document.getElementById('settle-notes').value.trim();
+    const errEl  = document.getElementById('settle-err');
+    if (isNaN(amount) || amount < 0) { showErr(errEl, 'Enter a valid amount'); return; }
+
+    const resp = await fetch(`/api/admin/users/${settleUserId}/settle`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount, notes })
+    });
+    if (resp.ok) { settleModal.hide(); loadUsers(); }
+    else showErr(errEl, 'Failed to record settlement');
+}
+
+function showErr(el, msg) { el.textContent = msg; el.classList.remove('d-none'); }
+function esc(s) { return (s ?? '').replace(/'/g,"&#39;").replace(/"/g,"&quot;"); }
+
+settleModal = new bootstrap.Modal(document.getElementById('settleModal'));
+loadUsers();
+</script>
+}

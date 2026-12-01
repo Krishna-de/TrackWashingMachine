@@ -1,0 +1,81 @@
+@page
+@model TrackWashingMachine.Pages.LoginModel
+@{
+    ViewData["Title"] = "Login";
+    Layout = "_Layout";
+}
+
+<div class="row justify-content-center mt-5">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header text-white" style="background:#1a73e8">
+                <h5 class="mb-0">Laundry Tracker Login</h5>
+            </div>
+            <div class="card-body p-4">
+                <div id="error-msg" class="alert alert-danger d-none"></div>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Username</label>
+                    <input id="username" type="text" class="form-control" autocomplete="username" autofocus />
+                </div>
+                <div class="mb-4">
+                    <label class="form-label fw-semibold">Password</label>
+                    <input id="password" type="password" class="form-control" autocomplete="current-password" />
+                </div>
+                <button id="btn-login" class="btn btn-primary w-100">Login</button>
+            </div>
+        </div>
+        <p class="text-center mt-3 mb-1">
+            <a href="/Help" class="text-muted small text-decoration-none" style="opacity:.75">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-.1em;margin-right:3px"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                How to use this app
+            </a>
+        </p>
+        <p class="text-center text-muted small mt-1">v@(System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "?")</p>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+async function doLogin() {
+    const username = document.getElementById('username').value.trim();
+    const password = document.getElementById('password').value;
+    const errEl = document.getElementById('error-msg');
+    errEl.classList.add('d-none');
+
+    if (!username || !password) {
+        errEl.textContent = 'Please enter username and password.';
+        errEl.classList.remove('d-none');
+        return;
+    }
+
+    const btn = document.getElementById('btn-login');
+    btn.disabled = true;
+    btn.textContent = 'Logging in...';
+
+    try {
+        const resp = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+        });
+        if (resp.ok) {
+            window.location.href = '/';
+        } else {
+            errEl.textContent = 'Invalid username or password.';
+            errEl.classList.remove('d-none');
+        }
+    } catch {
+        errEl.textContent = 'Connection error. Is the server running?';
+        errEl.classList.remove('d-none');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Login';
+    }
+}
+
+document.getElementById('btn-login').addEventListener('click', doLogin);
+document.getElementById('password').addEventListener('keydown', e => {
+    if (e.key === 'Enter') doLogin();
+});
+</script>
+}

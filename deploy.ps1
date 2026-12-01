@@ -1,0 +1,145 @@
+#Requires -Version 5.1
+param(
+    [string]$PiHost      = "laundry.local",
+    [string]$PiUser      = "laundry",
+    [string]$DeployPath  = "/opt/trackwashingmachine",
+    [string]$ArchivePath = "/opt/trackwashingmachine_archive",
+    [string]$ServiceName = "trackwashingmachine",
+    [string]$PublishDir  = "$PSScriptRoot\publish"
+)
+
+$ErrorActionPreference = "Stop"
+$date   = Get-Date -Format "yyyyMMdd_HHmmss"
+$target = "${PiUser}@${PiHost}"
+$leaf   = Split-Path $PublishDir -Leaf
+$tmpDir = "/tmp/tw_deploy_$date"
+
+function Invoke-SSH {
+    param([string]$Command, [switch]$NoThrow)
+    Write-Host "  pi> $Command" -ForegroundColor DarkGray
+    & ssh.exe $target $Command
+    if (-not $NoThrow -and $LASTEXITCODE -ne 0) {
+        throw "SSH failed (exit $LASTEXITCODE): $Command"
+    }
+}
+
+Write-Host ""
+Write-Host "================================================" -ForegroundColor Cyan
+Write-Host " TrackWashingMachine - Pi Deploy" -ForegroundColor Cyan
+Write-Host "================================================" -ForegroundColor Cyan
+Write-Host " Host    : $target"
+Write-Host " Deploy  : $DeployPath"
+Write-Host " Archive : $ArchivePath/$date"
+Write-Host " Source  : $PublishDir"
+Write-Host " Service : $ServiceName"
+Write-Host ""
+
+# [0/5] Build
+Write-Host "[0/5] Building..." -ForegroundColor Yellow
+& dotnet publish "$PSScriptRoot\TrackWashingMachine\TrackWashingMachine.csproj" -c Release -r linux-arm64 --self-contained -o "$PublishDir" --nologo
+if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: Build failed" -ForegroundColor Red; exit 1 }
+
+if (-not (Test-Path $PublishDir)) {
+    Write-Host "ERROR: Publish folder not found after build: $PublishDir" -ForegroundColor Red
+    exit 1
+}
+
+Write-Host "Testing SSH..." -ForegroundColor DarkGray
+& ssh.exe -o ConnectTimeout=5 $target "echo SSH_OK"
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "ERROR: Cannot reach $target" -ForegroundColor Red
+    exit 1
+}
+
+# [1/5] Archive (optional)
+Write-Host ""
+$ans = Read-Host "[1/5] Archive current deployment before updating? [Y/n]"
+if ($ans -ne 'n' -and $ans -ne 'N') {
+    Write-Host "  Archiving to $ArchivePath/$date ..." -ForegroundColor Yellow
+    Invoke-SSH "sudo mkdir -p $ArchivePath && sudo cp -r $DeployPath $ArchivePath/$date && echo archive_ok"
+} else {
+    Write-Host "  Skipped." -ForegroundColor DarkGray
+}
+
+# [2/5] Backup appsettings.json
+Write-Host ""
+Write-Host "[2/5] Backing up appsettings.json..." -ForegroundColor Yellow
+Invoke-SSH "sudo cp $DeployPath/appsettings.json /tmp/appsettings_bak_$date.json && echo config_backed_up"
+
+# [3/5] Stop service
+Write-Host ""
+Write-Host "[3/5] Stopping service..." -ForegroundColor Yellow
+Invoke-SSH "sudo systemctl stop $ServiceName && echo stopped"
+
+# [4/5] Upload and sync only changed files
+Write-Host ""
+Write-Host "[4/5] Uploading..." -ForegroundColor Yellow
+Invoke-SSH "sudo mkdir -p $tmpDir && sudo chown ${PiUser}:${PiUser} $tmpDir"
+& scp.exe -C -r "$PublishDir" "${target}:${tmpDir}/"
+if ($LASTEXITCODE -ne 0) { throw "SCP failed" }
+
+# rsync on Pi: only overwrite files that differ (checksum-based)
+Write-Host "  Syncing changed files only..." -ForegroundColor DarkGray
+$changed = @(& ssh.exe $target "sudo rsync -rl --checksum --out-format='%n' $tmpDir/$leaf/. $DeployPath/")
+if ($LASTEXITCODE -ne 0) { throw "rsync failed on Pi (is rsync installed?)" }
+& ssh.exe $target "sudo rm -rf $tmpDir" | Out-Null
+
+if ($changed.Count -eq 0) {
+    Write-Host "  No files changed - already up to date." -ForegroundColor DarkGray
+} else {
+    Write-Host "  Updated $($changed.Count) file(s):" -ForegroundColor DarkGray
+    $changed | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
+}
+
+# Restore production appsettings.json
+Invoke-SSH "sudo cp /tmp/appsettings_bak_$date.json $DeployPath/appsettings.json && sudo rm /tmp/appsettings_bak_$date.json && echo config_restored"
+
+# Fix permissions; re-apply setcap only if binary was replaced
+Invoke-SSH "sudo chown -R ${PiUser}:${PiUser} $DeployPath && sudo chmod +x $DeployPath/TrackWashingMachine && echo perms_ok"
+# No setcap needed: the app binds 127.0.0.1:8080 and nginx serves :80.
+
+# [5/5] Start service
+Write-Host ""
+Write-Host "[5/5] Starting service..." -ForegroundColor Yellow
+# Clear any crash-loop backoff left over from a previous bad deploy.
+Invoke-SSH "sudo systemctl reset-failed $ServiceName" -NoThrow
+Invoke-SSH "sudo systemctl start $ServiceName"
+Start-Sleep -Seconds 8
+
+# Health check. The service can report 'started' and then crash-loop, so verify it is
+# genuinely up and serving before declaring success -- otherwise a broken deploy looks green.
+Write-Host ""
+Write-Host "Verifying..." -ForegroundColor Yellow
+$state = (& ssh.exe $target "systemctl is-active $ServiceName").Trim()
+$code  = (& ssh.exe $target "curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1/").Trim()
+
+$healthy = ($state -eq 'active') -and ($code -match '^(2|3)\d\d$')
+if ($healthy) {
+    Write-Host "  Service active, HTTP $code via nginx." -ForegroundColor Green
+} else {
+    Write-Host ""
+    Write-Host "================================================" -ForegroundColor Red
+    Write-Host " DEPLOY FAILED - service is not serving" -ForegroundColor Red
+    Write-Host "================================================" -ForegroundColor Red
+    Write-Host " systemctl is-active : $state"
+    Write-Host " HTTP via nginx      : $code"
+    Write-Host ""
+    Write-Host "--- Recent errors ---" -ForegroundColor DarkGray
+    Invoke-SSH "sudo journalctl -u $ServiceName -n 25 --no-pager" -NoThrow
+    Write-Host ""
+    Write-Host "Roll back with:" -ForegroundColor Yellow
+    Write-Host "  ssh $target `"sudo systemctl stop $ServiceName && sudo cp -rf $ArchivePath/$date/. $DeployPath/ && sudo systemctl start $ServiceName`""
+    exit 1
+}
+
+Write-Host ""
+Write-Host "================================================" -ForegroundColor Green
+Write-Host " Deploy complete!" -ForegroundColor Green
+if ($changed.Count -gt 0) {
+    Write-Host " Changed : $($changed.Count) file(s)" -ForegroundColor Green
+} else {
+    Write-Host " Changed : none (already up to date)" -ForegroundColor Green
+}
+Write-Host " Archive : $ArchivePath/$date" -ForegroundColor Green
+Write-Host " URL     : http://${PiHost}" -ForegroundColor Green
+Write-Host "================================================" -ForegroundColor Green

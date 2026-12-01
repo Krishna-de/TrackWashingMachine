@@ -1,0 +1,32 @@
+# ── Secrets ────────────────────────────────────────────────────────────────
+# appsettings.json holds live Tapo account credentials and the Telegram bot
+# token. Production keeps its own copy on the Pi (deploy.ps1 restores it on every
+# release), so it is deliberately not tracked. Copy appsettings.Example.json to
+# appsettings.json and fill it in locally.
+TrackWashingMachine/appsettings.json
+
+# ── Build output ───────────────────────────────────────────────────────────
+bin/
+obj/
+publish/
+*.user
+
+# ── IDE ────────────────────────────────────────────────────────────────────
+.vs/
+.idea/
+*.suo
+
+# ── Data ───────────────────────────────────────────────────────────────────
+# Live and backup databases contain tenant data and password hashes.
+*.db
+*.db-shm
+*.db-wal
+
+# Per-cycle power traces and rolling app logs, written at runtime.
+TrackWashingMachine/PowerLogs/
+TrackWashingMachine/Logs/
+Logs/
+PowerLogs/
+
+# ── Archives ───────────────────────────────────────────────────────────────
+*.zip

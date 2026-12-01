@@ -1,0 +1,376 @@
+@page
+@model TrackWashingMachine.Pages.ConsumptionModel
+@{
+    ViewData["Title"] = "My Consumption";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="mb-0">Consumption</h4>
+    @if (Model.IsAdmin)
+    {
+        <div class="btn-group">
+            <button class="btn btn-sm @(Model.ShowAll ? "btn-primary" : "btn-outline-primary")"
+                    onclick="location.href='/Consumption?all=true'">All Users</button>
+            <button class="btn btn-sm @(!Model.ShowAll ? "btn-primary" : "btn-outline-primary")"
+                    onclick="location.href='/Consumption'">My Cycles</button>
+        </div>
+    }
+</div>
+
+<!-- Summary -->
+<div class="row g-3 mb-4">
+    <div class="col-6 @(Model.IsAdmin ? "col-md-3" : "col-md-6")">
+        <div class="card text-center py-3">
+            <div class="text-muted small">Total Cycles</div>
+            <div class="fs-3 fw-bold text-primary">@Model.Records.Count</div>
+        </div>
+    </div>
+    <div class="col-6 @(Model.IsAdmin ? "col-md-3" : "col-md-6")">
+        <div class="card text-center py-3">
+            <div class="text-muted small">Total Time</div>
+            <div class="fs-3 fw-bold text-info">@((int)Model.TotalHours)h @((int)((Model.TotalHours % 1) * 60))m</div>
+        </div>
+    </div>
+    @if (Model.IsAdmin)
+    {
+        <div class="col-6 col-md-3">
+            <div class="card text-center py-3">
+                <div class="text-muted small">Total Energy</div>
+                <div class="fs-3 fw-bold text-success">@Model.TotalKwh.ToString("F3") kWh</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card text-center py-3">
+                <div class="text-muted small">Est. Cost</div>
+                <div class="fs-3 fw-bold text-warning">€@((Model.TotalKwh * 0.30).ToString("F2"))</div>
+                <div class="text-muted" style="font-size:.7rem">&#64; &euro;0.30/kWh</div>
+            </div>
+        </div>
+    }
+</div>
+
+@* Outcome of this tenant's own reports. Tenants have no Telegram, so the admin's
+   decision has to reach them here. *@
+<div id="my-reports-card" class="card mb-3" style="display:none">
+    <div class="card-header"><strong>My reports</strong></div>
+    <div class="card-body p-0"><div id="my-reports-list" class="small"></div></div>
+</div>
+
+<div class="card">
+    @* table-responsive: with up to 9 columns this overflows on a phone, and without a
+       scroll container the trailing Actions column (Report) becomes unreachable.
+       Low-value columns are also hidden on small screens so Report stays on screen. *@
+    <div class="card-body p-0 table-responsive">
+        <table class="table table-hover mb-0">
+            <thead class="table-light">
+                <tr>
+                    @if (Model.IsAdmin) { <th class="text-muted d-none d-lg-table-cell">#</th> }
+                    @if (Model.ShowAll) { <th>User</th> }
+                    <th>Machine</th>
+                    <th>Started</th>
+                    <th class="d-none d-md-table-cell">Ended</th>
+                    <th>Duration</th>
+                    @if (Model.IsAdmin) { <th class="d-none d-md-table-cell">Energy (kWh)</th> }
+                    <th class="d-none d-sm-table-cell">Status</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (!Model.Records.Any())
+                {
+                    <tr><td colspan="9" class="text-center text-muted py-4">No records found</td></tr>
+                }
+                @foreach (var r in Model.Records)
+                {
+                    var dur      = r.Duration.HasValue
+                        ? $"{(int)r.Duration.Value.TotalMinutes}m {r.Duration.Value.Seconds:D2}s"
+                        : "—";
+                    var longCycle = r.Duration.HasValue && r.Duration.Value.TotalHours > 4;
+                    <tr>
+                        @if (Model.IsAdmin) { <td class="text-muted d-none d-lg-table-cell" style="font-size:.75rem">@r.Id</td> }
+                        @if (Model.ShowAll) { <td><span class="badge-apt px-2 py-1">@r.Username</span></td> }
+                        <td>
+                            @if (r.MachineType == "Dryer")
+                            { <span class="badge bg-warning text-dark">Dryer</span> }
+                            else
+                            { <span class="badge bg-primary">Washer</span> }
+                        </td>
+                        <td>@r.StartTime.ToLocalTime().ToString("dd MMM HH:mm")</td>
+                        <td class="d-none d-md-table-cell">@(r.EndTime.HasValue ? r.EndTime.Value.ToLocalTime().ToString("dd MMM HH:mm") : "Running")</td>
+                        <td>
+                            @dur
+                            @if (longCycle) { <span title="Cycle unusually long (&gt;4h)" style="cursor:help">&#9888;&#65039;</span> }
+                        </td>
+                        @if (Model.IsAdmin)
+                        {
+                            <td id="energy-@r.Id" class="d-none d-md-table-cell">
+                                @if (r.EnergyUsedKWh.HasValue)
+                                {
+                                    @r.EnergyUsedKWh.Value.ToString("F4")
+                                    if (r.EnergyMerged) { <span class="badge bg-info ms-1" title="Merged from device">M</span> }
+                                }
+                                else { <span class="text-muted">—</span> }
+                            </td>
+                        }
+                        <td class="d-none d-sm-table-cell">
+                            @if (r.EndTime.HasValue)
+                            { <span class="badge bg-success">Done</span> }
+                            else
+                            { <span class="badge bg-warning text-dark">Running</span> }
+                        </td>
+                        <td class="text-nowrap">
+                            @if (r.EndTime.HasValue)
+                            {
+                                if (Model.IsAdmin)
+                                {
+                                    <button class="btn btn-sm btn-outline-secondary py-0 me-1"
+                                            onclick="mergeEnergy(@r.Id, this)">
+                                        Merge Energy
+                                    </button>
+                                }
+                                <button class="btn btn-sm btn-outline-danger py-0"
+                                        onclick="openReport(@r.Id, '@r.MachineType', '@r.StartTime.ToLocalTime().ToString("dd MMM HH:mm")')">
+                                    Report
+                                </button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@if (Model.IsAdmin)
+{
+    <div class="card mt-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <strong>Monthly Energy: Software vs Device</strong>
+            <small class="text-muted">Device data = current month only (P110 limitation)</small>
+        </div>
+        <div class="card-body p-0">
+            <table class="table table-hover mb-0" id="energy-compare-table">
+                <thead class="table-light">
+                    <tr>
+                        <th>Month</th>
+                        <th>Machine</th>
+                        <th class="text-end">Software (kWh)</th>
+                        <th class="text-end">Device (kWh)</th>
+                        <th class="text-end">Delta</th>
+                        <th class="text-end">Cycles</th>
+                    </tr>
+                </thead>
+                <tbody id="energy-compare-body">
+                    <tr><td colspan="6" class="text-center text-muted py-3">Loading…</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+    async function mergeEnergy(id, btn) {
+        btn.disabled = true;
+        btn.textContent = '…';
+        try {
+            const resp = await fetch(`/api/admin/consumption/${id}/merge-energy`, { method: 'POST' });
+            if (!resp.ok) { alert('Merge failed: ' + resp.status); btn.disabled = false; btn.textContent = 'Merge Energy'; return; }
+            const data = await resp.json();
+            const cell = document.getElementById('energy-' + id);
+            if (cell) cell.innerHTML = data.energyKWh.toFixed(4) + ' <span class="badge bg-info ms-1" title="Merged from device">M</span>';
+            btn.textContent = 'Done';
+        } catch {
+            alert('Merge failed');
+            btn.disabled = false;
+            btn.textContent = 'Merge Energy';
+        }
+    }
+
+    (async () => {
+        try {
+            const data  = await (await fetch('/api/admin/energy-comparison')).json();
+            const tbody = document.getElementById('energy-compare-body');
+            const cur   = data.currentMonth;
+            const dev   = data.deviceCurrentMonth;
+
+            if (!data.monthly || !data.monthly.length) {
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3">No completed cycles yet</td></tr>';
+                return;
+            }
+
+            // Group by month for display
+            const months = {};
+            for (const row of data.monthly) {
+                if (!months[row.month]) months[row.month] = {};
+                months[row.month][row.machineType] = row;
+            }
+
+            const rows = [];
+            for (const [month, machines] of Object.entries(months).sort().reverse()) {
+                const isCurrent = month === cur;
+                for (const machine of ['Washer', 'Dryer']) {
+                    const m = machines[machine];
+                    if (!m) continue;
+                    const dbKwh  = m.dbKwh ?? 0;
+                    const devKwh = isCurrent ? (machine === 'Dryer' ? dev.dryerKwh : dev.washerKwh) : null;
+                    const delta  = devKwh != null ? (devKwh - dbKwh) : null;
+
+                    const machineBadge = machine === 'Dryer'
+                        ? '<span class="badge bg-warning text-dark">Dryer</span>'
+                        : '<span class="badge bg-primary">Washer</span>';
+                    const devCell  = devKwh != null ? devKwh.toFixed(3) : '<span class="text-muted">—</span>';
+                    const deltaCell = delta != null
+                        ? `<span class="${Math.abs(delta) > 0.5 ? 'text-danger fw-bold' : 'text-success'}">${delta >= 0 ? '+' : ''}${delta.toFixed(3)}</span>`
+                        : '<span class="text-muted">—</span>';
+
+                    rows.push(`<tr${isCurrent ? ' class="table-active"' : ''}>
+                        <td>${month}${isCurrent ? ' <span class="badge bg-secondary">Current</span>' : ''}</td>
+                        <td>${machineBadge}</td>
+                        <td class="text-end">${dbKwh.toFixed(3)}</td>
+                        <td class="text-end">${devCell}</td>
+                        <td class="text-end">${deltaCell}</td>
+                        <td class="text-end">${m.cycles}</td>
+                    </tr>`);
+                }
+            }
+
+            tbody.innerHTML = rows.length ? rows.join('') : '<tr><td colspan="6" class="text-center text-muted py-3">No data</td></tr>';
+        } catch {
+            document.getElementById('energy-compare-body').innerHTML =
+                '<tr><td colspan="6" class="text-center text-danger py-3">Failed to load comparison</td></tr>';
+        }
+    })();
+    </script>
+}
+
+<!-- Report a cycle — available to every signed-in user, not just admins -->
+<div class="modal fade" id="reportModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Report a problem</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="report-error" class="alert alert-danger d-none"></div>
+                <div id="report-ok" class="alert alert-success d-none">
+                    Report sent. Your admin has been notified and will review the cycle.
+                </div>
+                <div id="report-form">
+                    <p class="text-muted small mb-2" id="report-cycle"></p>
+                    <label class="form-label fw-semibold">What went wrong?</label>
+                    <textarea id="report-comment" class="form-control" rows="4" maxlength="1000"
+                              placeholder="e.g. Cycle kept running after the machine finished, or clothes were still wet"></textarea>
+                    <div class="form-text">Your admin sees this along with the power readings for this cycle.</div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" data-bs-dismiss="modal" id="report-close">Cancel</button>
+                <button class="btn btn-danger" id="report-send" onclick="submitReport()">Send report</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let _reportModal, _reportCycleId = null;
+
+// Show the tenant what happened to the reports they filed.
+async function loadMyReports() {
+    try {
+        const reports = await (await fetch('/api/my/reports')).json();
+        if (!reports || !reports.length) return;
+
+        const fmt = d => new Date(d).toLocaleDateString('default',
+            { day: '2-digit', month: 'short', year: 'numeric' });
+
+        document.getElementById('my-reports-list').innerHTML = reports.map(r => {
+            const active = r.status === 'open' || r.status === 'resolving';
+            const badge = {
+                open:      '<span class="badge bg-warning text-dark">Awaiting review</span>',
+                resolving: '<span class="badge bg-info text-dark">Under review</span>',
+                resolved:  '<span class="badge bg-success">Resolved</span>',
+                deleted:   '<span class="badge bg-success">Cycle removed</span>',
+                rejected:  '<span class="badge bg-secondary">Closed — no change</span>'
+            }[r.status] ?? `<span class="badge bg-secondary">${esc(r.status)}</span>`;
+
+            const outcome = !active && r.resolution
+                ? `<div class="mt-1"><strong>Outcome:</strong> ${esc(r.resolution)}</div>`
+                : '';
+            // startTime is null once the cycle is deleted; never render a date sentinel.
+            const when = r.startTime ? fmt(r.startTime) : `cycle #${r.recordId} (removed)`;
+            return `<div class="px-3 py-2 border-bottom">
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                    <div>
+                        <strong>${esc(r.machineType || 'Cycle')}</strong>
+                        <span class="text-muted">· ${when}</span>
+                        <div class="text-muted">💬 ${esc(r.comment)}</div>
+                        ${outcome}
+                    </div>
+                    <div class="text-nowrap">${badge}</div>
+                </div>
+                <div class="text-muted" style="font-size:.75rem">
+                    Filed ${fmt(r.createdAt)}${r.resolvedAt ? ` · answered ${fmt(r.resolvedAt)}` : ''}
+                </div>
+            </div>`;
+        }).join('');
+        document.getElementById('my-reports-card').style.display = '';
+    } catch { /* non-critical panel */ }
+}
+
+function esc(s) {
+    return (s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+loadMyReports();
+
+function openReport(id, machine, started) {
+    _reportCycleId = id;
+    document.getElementById('report-cycle').textContent = `${machine} · ${started} (cycle #${id})`;
+    document.getElementById('report-comment').value = '';
+    document.getElementById('report-error').classList.add('d-none');
+    document.getElementById('report-ok').classList.add('d-none');
+    document.getElementById('report-form').classList.remove('d-none');
+    document.getElementById('report-send').classList.remove('d-none');
+    document.getElementById('report-send').disabled = false;
+    document.getElementById('report-send').textContent = 'Send report';
+    document.getElementById('report-close').textContent = 'Cancel';
+    _reportModal ??= new bootstrap.Modal(document.getElementById('reportModal'));
+    _reportModal.show();
+}
+
+async function submitReport() {
+    const comment = document.getElementById('report-comment').value.trim();
+    const err = document.getElementById('report-error');
+    err.classList.add('d-none');
+    if (!comment) { err.textContent = 'Please describe the problem.'; err.classList.remove('d-none'); return; }
+
+    const btn = document.getElementById('report-send');
+    btn.disabled = true;
+    btn.textContent = 'Sending…';
+    try {
+        const resp = await fetch(`/api/cycles/${_reportCycleId}/report`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ comment })
+        });
+        if (resp.ok) {
+            document.getElementById('report-form').classList.add('d-none');
+            document.getElementById('report-ok').classList.remove('d-none');
+            btn.classList.add('d-none');
+            document.getElementById('report-close').textContent = 'Close';
+            loadMyReports();   // surface it immediately in "My reports"
+        } else {
+            const data = await resp.json().catch(() => ({}));
+            err.textContent = data.error ?? 'Could not send the report. Please try again.';
+            err.classList.remove('d-none');
+            btn.disabled = false;
+            btn.textContent = 'Send report';
+        }
+    } catch {
+        err.textContent = 'Connection error. Please try again.';
+        err.classList.remove('d-none');
+        btn.disabled = false;
+        btn.textContent = 'Send report';
+    }
+}
+</script>

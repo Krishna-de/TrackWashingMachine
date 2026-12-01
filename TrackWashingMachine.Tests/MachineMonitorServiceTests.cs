@@ -1,0 +1,301 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using TrackWashingMachine.Data;
+using TrackWashingMachine.Services;
+
+namespace TrackWashingMachine.Tests;
+
+/// <summary>
+/// Tests for MachineMonitorService cycle-tracking logic using an in-memory
+/// SQLite database and a mocked ITapoService — no real device required.
+/// </summary>
+public class MachineMonitorServiceTests : IAsyncLifetime
+{
+    // ── Test fixtures ──────────────────────────────────────────────────────
+    private readonly ITapoService      _tapo      = Substitute.For<ITapoService>();
+    private readonly MachineEventLog   _eventLog  = new();
+    private readonly SqliteConnection  _keepAlive;   // keeps the :memory: DB alive
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IConfiguration       _config;
+    private          MachineMonitorService _sut = null!;
+
+    private const int TestUserId   = 1;
+    private const string TestUser  = "alice";
+
+    public MachineMonitorServiceTests()
+    {
+        // Named in-memory database — survives multiple SqliteConnection opens
+        var dbName  = $"test_{Guid.NewGuid():N}";
+        var connStr = $"Data Source={dbName};Mode=Memory;Cache=Shared";
+
+        _keepAlive = new SqliteConnection(connStr);
+        _keepAlive.Open();   // keep at least one connection open so DB isn't destroyed
+
+        _config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Default"] = connStr,
+                ["Washer:StartThresholdW"]    = "10",  // > 10 W → cycle starts
+                ["Washer:EndThresholdW"]      = "3",   // < 3 W → low-power counter
+                ["Washer:EndDelaySeconds"]    = "15"   // 15 s of low power → cycle ends
+            })
+            .Build();
+
+        var db = new SqliteDb(_config);
+
+        var services = new ServiceCollection();
+        services.AddSingleton(db);
+        services.AddSingleton<IConfiguration>(_config);
+        services.AddTransient<ConsumptionRepository>();
+        services.AddTransient<MachineStateRepository>();
+        _scopeFactory = services.BuildServiceProvider()
+                                .GetRequiredService<IServiceScopeFactory>();
+    }
+
+    // ── xUnit lifecycle ────────────────────────────────────────────────────
+    public async Task InitializeAsync()
+    {
+        // Create schema and seed a test user
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SqliteDb>();
+        await db.InitializeAsync();
+
+        using var conn = new SqliteConnection(_keepAlive.ConnectionString);
+        await conn.OpenAsync();
+        var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT OR IGNORE INTO Users (Id, Username, PasswordHash, Apartment, IsAdmin)
+            VALUES ($id, $u, 'test', 'Apt1', 0)
+        """;
+        cmd.Parameters.AddWithValue("$id", TestUserId);
+        cmd.Parameters.AddWithValue("$u",  TestUser);
+        await cmd.ExecuteNonQueryAsync();
+
+        // Fresh service for each test
+        _sut = new MachineMonitorService(
+            "Washer", "Washer", _tapo, _scopeFactory, _config,
+            NullLogger<MachineMonitorService>.Instance, _eventLog);
+    }
+
+    public Task DisposeAsync()
+    {
+        _keepAlive.Dispose();
+        return Task.CompletedTask;
+    }
+
+    // ── Helpers ────────────────────────────────────────────────────────────
+    /// <summary>
+    /// Simulate PlugOn = true with the given watts for N consecutive ticks.
+    /// </summary>
+    private async Task TickAsync(bool plugOn, double powerW, int times = 1)
+    {
+        _tapo.IsOnAsync().Returns(plugOn);
+        _tapo.GetCurrentPowerAsync().Returns(powerW);
+        for (var i = 0; i < times; i++)
+            await _sut.TickAsync();
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // Fix 1 — Plug-off debounce
+    // ──────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task SinglePlugOffDuringCycle_DoesNotEndCycle()
+    {
+        // Arrange: claim + start a cycle
+        await _sut.StartCycleAsync(TestUserId, TestUser);
+        await TickAsync(plugOn: true, powerW: 300);   // cycle starts (300 W > 10 W threshold)
+        Assert.True(_sut.CycleRunning);
+
+        // Act: one tick where plug appears off (KLAP glitch)
+        await TickAsync(plugOn: false, powerW: 0);
+
+        // Assert: cycle still running — single false reading not enough
+        Assert.True(_sut.CycleRunning);
+        Assert.Equal(TestUserId, _sut.CurrentUserId);
+    }
+
+    [Fact]
+    public async Task TwoPlugOffsDuringCycle_DoNotEndCycle()
+    {
+        await _sut.StartCycleAsync(TestUserId, TestUser);
+        await TickAsync(plugOn: true,  powerW: 300);
+        Assert.True(_sut.CycleRunning);
+
+        await TickAsync(plugOn: false, powerW: 0, times: 2);  // 2 < debounce of 3
+
+        Assert.True(_sut.CycleRunning);
+    }
+
+    [Fact]
+    public async Task ThreeConsecutivePlugOffsDuringCycle_EndsCycle()
+    {
+        await _sut.StartCycleAsync(TestUserId, TestUser);
+        await TickAsync(plugOn: true,  powerW: 300);
+        Assert.True(_sut.CycleRunning);
+
+        // Act: 3 consecutive plug-off readings → debounce fires
+        await TickAsync(plugOn: false, powerW: 0, times: 3);
+
+        // Assert: cycle ended
+        Assert.False(_sut.CycleRunning);
+        Assert.Equal(0, _sut.CurrentUserId);
+    }
+
+    [Fact]
+    public async Task PlugOffCountResets_WhenPlugComesBackOn()
+    {
+        await _sut.StartCycleAsync(TestUserId, TestUser);
+        await TickAsync(plugOn: true,  powerW: 300);
+
+        // 2 false readings (not yet at debounce threshold)
+        await TickAsync(plugOn: false, powerW: 0, times: 2);
+        Assert.True(_sut.CycleRunning);
+
+        // Plug recovers → count resets
+        await TickAsync(plugOn: true,  powerW: 300);
+        Assert.True(_sut.CycleRunning);
+
+        // Another 2 false readings — still not 3 consecutive
+        await TickAsync(plugOn: false, powerW: 0, times: 2);
+        Assert.True(_sut.CycleRunning);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // Fix 2 — Auto-resume
+    // ──────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task AfterDebounceAbort_PlugComesBackOnAtFullPower_ResumesUser()
+    {
+        // Arrange: run a cycle, then trigger debounce abort
+        await _sut.StartCycleAsync(TestUserId, TestUser);
+        await TickAsync(plugOn: true,  powerW: 300);
+        await TickAsync(plugOn: false, powerW: 0, times: 3);   // cycle aborted via debounce
+        Assert.False(_sut.CycleRunning);
+
+        // Act: plug comes back on at full power (within resume window)
+        await TickAsync(plugOn: true, powerW: 300);
+
+        // Assert: user automatically re-attached and a new cycle started
+        Assert.Equal(TestUserId, _sut.CurrentUserId);
+        Assert.Equal(TestUser,   _sut.CurrentUsername);
+        Assert.True(_sut.CycleRunning);
+    }
+
+    [Fact]
+    public async Task AfterDebounceAbort_PlugComesBackAtLowPower_ResumesClaimBeforeCycleStarts()
+    {
+        // Simulates washer filling with cold water — barely drawing any watts
+        await _sut.StartCycleAsync(TestUserId, TestUser);
+        await TickAsync(plugOn: true,  powerW: 300);
+        await TickAsync(plugOn: false, powerW: 0, times: 3);
+        Assert.False(_sut.CycleRunning);
+
+        // Act: plug returns but power is very low (washer filling, <10 W)
+        await TickAsync(plugOn: true, powerW: 2);
+
+        // Assert: claim restored even at low power — cycle will start once power rises
+        Assert.Equal(TestUserId, _sut.CurrentUserId);
+        Assert.Equal(TestUser,   _sut.CurrentUsername);
+        // Cycle not yet started (power below threshold) — that's expected
+        Assert.False(_sut.CycleRunning);
+
+        // Once power rises, cycle starts automatically
+        await TickAsync(plugOn: true, powerW: 300);
+        Assert.True(_sut.CycleRunning);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // Normal cycle lifecycle
+    // ──────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task NormalCycle_StartsWhenPowerCrossesThreshold()
+    {
+        await _sut.StartCycleAsync(TestUserId, TestUser);
+
+        // Low power — cycle should NOT start yet
+        await TickAsync(plugOn: true, powerW: 5);
+        Assert.False(_sut.CycleRunning);
+
+        // Power crosses start threshold
+        await TickAsync(plugOn: true, powerW: 200);
+        Assert.True(_sut.CycleRunning);
+        Assert.Equal(TestUserId, _sut.CurrentUserId);
+    }
+
+    [Fact]
+    public async Task NormalCycle_EndsAfterLowPowerDelay()
+    {
+        // EndDelaySeconds = 15 s, PollSeconds = 5 → need 3 consecutive low-power ticks
+        await _sut.StartCycleAsync(TestUserId, TestUser);
+        await TickAsync(plugOn: true, powerW: 300);
+        Assert.True(_sut.CycleRunning);
+
+        // 3 ticks below 3 W end threshold = 15 s accumulated
+        await TickAsync(plugOn: true, powerW: 1, times: 3);
+
+        Assert.False(_sut.CycleRunning);
+        Assert.Equal(0, _sut.CurrentUserId);
+    }
+
+    [Fact]
+    public async Task LowPowerCounter_ResetsWhenPowerRisesAgain()
+    {
+        await _sut.StartCycleAsync(TestUserId, TestUser);
+        await TickAsync(plugOn: true, powerW: 300);
+
+        // 2 low-power ticks (not enough to end cycle)
+        await TickAsync(plugOn: true, powerW: 1, times: 2);
+        Assert.True(_sut.CycleRunning);
+
+        // Power returns → counter resets
+        await TickAsync(plugOn: true, powerW: 300);
+        Assert.True(_sut.CycleRunning);
+
+        // Need another 3 consecutive low-power ticks to end now
+        await TickAsync(plugOn: true, powerW: 1, times: 2);
+        Assert.True(_sut.CycleRunning);   // only 2 so far
+
+        await TickAsync(plugOn: true, powerW: 1);
+        Assert.False(_sut.CycleRunning);  // 3rd tick → ended
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // Idle auto-off
+    // ──────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task IdleAutoOff_DoesNotFireDuringGracePeriod()
+    {
+        // User claims but machine draws very little (fill phase) — must NOT auto-off
+        await _sut.StartCycleAsync(TestUserId, TestUser);
+
+        // Simulate many idle ticks (120 × 5 s = 600 s = 10 min idle shutoff)
+        // but we're within the 30-min grace period so it should not fire
+        await TickAsync(plugOn: true, powerW: 0.5, times: 120);
+
+        // Plug should still be on, claim still active
+        Assert.True(_sut.PlugOn);
+        Assert.Equal(TestUserId, _sut.CurrentUserId);
+        await _tapo.DidNotReceive().TurnOffAsync();
+    }
+
+    [Fact]
+    public async Task IdleAutoOff_FiresWhenNoUserClaimed_AfterIdleThreshold()
+    {
+        // No user claim — plug is on but idle (machine left running with no laundry)
+        _tapo.IsOnAsync().Returns(true);
+        _tapo.GetCurrentPowerAsync().Returns(0.5);
+
+        // 120 ticks × 5 s = 600 s = exactly the IdleShutoffSeconds threshold
+        for (var i = 0; i < 120; i++)
+            await _sut.TickAsync();
+
+        await _tapo.Received().TurnOffAsync();
+    }
+}

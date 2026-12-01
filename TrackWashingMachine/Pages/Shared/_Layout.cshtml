@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#0d47a1" />
+    <title>@ViewData["Title"]</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <style>
+        :root {
+            --washer-500: #1565c0;
+            --washer-400: #1e88e5;
+            --washer-50:  #e3f2fd;
+            --dryer-500:  #c64f00;
+            --dryer-400:  #f57c00;
+            --dryer-50:   #fff3e0;
+            --surface:    #f4f6fb;
+            --card-radius: 16px;
+        }
+
+        *, *::before, *::after { box-sizing: border-box; }
+
+        body {
+            background: var(--surface);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            padding-bottom: calc(68px + env(safe-area-inset-bottom));
+        }
+
+        /* ── Navbar ── */
+        .navbar {
+            background: linear-gradient(135deg, #0d47a1 0%, #1565c0 100%) !important;
+            padding-top: calc(.45rem + env(safe-area-inset-top));
+            box-shadow: 0 2px 12px rgba(13,71,161,.25);
+        }
+        .navbar-brand        { color: #fff !important; font-weight: 700; letter-spacing: -.3px; }
+        .nav-link            { color: rgba(255,255,255,.88) !important; font-size: .92rem; }
+        .nav-link:hover      { color: #fff !important; }
+        .navbar-toggler      { border-color: rgba(255,255,255,.35); }
+        .navbar-toggler-icon { filter: invert(1); }
+        .dropdown-menu       { border: none; box-shadow: 0 4px 20px rgba(0,0,0,.12); border-radius: 12px; }
+
+        /* ── Cards ── */
+        .card {
+            border: none;
+            border-radius: var(--card-radius);
+            box-shadow: 0 1px 4px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.06);
+            overflow: hidden;
+        }
+        .card-header {
+            background: #fff;
+            border-bottom: 1px solid #eef0f4;
+            padding: .85rem 1.1rem;
+        }
+
+        /* ── Machine cards ── */
+        .machine-card { transition: box-shadow .2s, transform .2s; }
+        .machine-card:hover { box-shadow: 0 4px 24px rgba(0,0,0,.12); transform: translateY(-1px); }
+
+        /* Washer identity */
+        .machine-card.washer .machine-header {
+            background: linear-gradient(135deg, var(--washer-500) 0%, var(--washer-400) 100%);
+            color: #fff;
+        }
+        .machine-card.washer .machine-icon-bg {
+            background: rgba(255,255,255,.18);
+        }
+        .machine-card.washer .start-btn  { background: var(--washer-500); border-color: var(--washer-500); color:#fff; }
+        .machine-card.washer .start-btn:hover { background: var(--washer-400); border-color: var(--washer-400); }
+        .machine-card.washer .power-bar-fill { background: var(--washer-400); }
+        .machine-card.washer .status-chip.available { background: var(--washer-50); color: var(--washer-500); }
+
+        /* Dryer identity */
+        .machine-card.dryer .machine-header {
+            background: linear-gradient(135deg, var(--dryer-500) 0%, var(--dryer-400) 100%);
+            color: #fff;
+        }
+        .machine-card.dryer .machine-icon-bg {
+            background: rgba(255,255,255,.18);
+        }
+        .machine-card.dryer .start-btn  { background: var(--dryer-500); border-color: var(--dryer-500); color:#fff; }
+        .machine-card.dryer .start-btn:hover { background: var(--dryer-400); border-color: var(--dryer-400); }
+        .machine-card.dryer .power-bar-fill { background: var(--dryer-400); }
+        .machine-card.dryer .status-chip.available { background: var(--dryer-50); color: var(--dryer-500); }
+
+        /* Busy state overrides */
+        .machine-card.busy .machine-header { background: linear-gradient(135deg,#b71c1c,#e53935) !important; }
+        .machine-card.busy { box-shadow: 0 0 0 2px #e53935, 0 4px 20px rgba(229,57,53,.18); }
+
+        /* Machine header layout */
+        .machine-header {
+            display: flex;
+            align-items: center;
+            gap: .75rem;
+            padding: 1rem 1.1rem;
+        }
+        .machine-icon-bg {
+            width: 42px; height: 42px;
+            border-radius: 12px;
+            display: flex; align-items: center; justify-content: center;
+            flex-shrink: 0;
+        }
+        .machine-icon-bg svg { width: 24px; height: 24px; }
+        .machine-title { font-size: 1.05rem; font-weight: 700; line-height: 1.2; }
+        .machine-subtitle { font-size: .75rem; opacity: .8; }
+
+        /* Status chip */
+        .status-chip {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: .3rem .75rem;
+            border-radius: 20px;
+            font-size: .82rem; font-weight: 600;
+        }
+        .status-chip.busy      { background: #fdecea; color: #c62828; }
+        .status-chip.available { /* set per machine */ }
+        .status-chip.warming   { background: #fff3e0; color: #e65100; }
+        .status-chip.off       { background: #f5f5f5; color: #757575; }
+
+        /* Status dot */
+        .dot { width:9px; height:9px; border-radius:50%; flex-shrink:0; }
+        .dot.on  { background: #34a853; animation: blink 1.4s infinite; }
+        .dot.off { background: #bdbdbd; }
+        .dot.standby { background: #fb8c00; }
+        @@keyframes blink { 0%,100%{opacity:1}50%{opacity:.2} }
+
+        /* Power bar */
+        .power-bar      { height: 6px; border-radius: 3px; background: #e8eaf0; margin-top: .5rem; }
+        .power-bar-fill { height: 6px; border-radius: 3px; transition: width .6s ease; }
+
+        /* Badges */
+        .badge-apt    { background: #e8f0fe; color: #1a73e8; border-radius: 6px; font-weight: 600; font-size:.78rem; }
+        .badge-washer { background: var(--washer-50); color: var(--washer-500); border-radius:5px; font-weight:600; font-size:.75rem; padding:2px 7px; }
+        .badge-dryer  { background: var(--dryer-50);  color: var(--dryer-500);  border-radius:5px; font-weight:600; font-size:.75rem; padding:2px 7px; }
+        .plug-badge   { font-size:.62rem; font-weight:700; padding:2px 7px; border-radius:8px; vertical-align:middle; margin-left:6px; letter-spacing:.04em; }
+        .plug-on      { background:#d4edda; color:#155724; }
+        .plug-off     { background:#e9ecef; color:#6c757d; }
+
+        /* Cycle progress bar */
+        .cycle-bar-track          { height:8px; border-radius:4px; background:#e8eaf0; overflow:hidden; }
+        .cycle-bar-fill           { height:8px; border-radius:4px; transition:width 1s linear; }
+        .cycle-bar-fill.washer    { background: linear-gradient(90deg, var(--washer-400), var(--washer-500)); }
+        .cycle-bar-fill.dryer     { background: linear-gradient(90deg, var(--dryer-400),  var(--dryer-500));  }
+
+
+        /* Summary stat cards */
+        .stat-card { border-radius: 14px; padding: 1rem .75rem; text-align: center; background:#fff;
+                     box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+        .stat-card .stat-val { font-size: 1.6rem; font-weight: 800; line-height: 1.1; }
+        .stat-card .stat-lbl { font-size: .72rem; color: #888; margin-top: .2rem; }
+
+        /* Bill card */
+        .bill-card-header { background: linear-gradient(135deg,#1b5e20,#2e7d32); color:#fff; }
+
+        /* Tables */
+        .table { font-size: .87rem; }
+        .table th { font-weight: 600; color: #555; font-size: .78rem; text-transform: uppercase; letter-spacing: .4px; }
+        .table td, .table th { vertical-align: middle; }
+
+        /* Buttons */
+        .btn { border-radius: 10px; font-weight: 600; }
+        .btn-stop { background:#c62828; border-color:#c62828; color:#fff; }
+        .btn-stop:hover { background:#b71c1c; border-color:#b71c1c; color:#fff; }
+
+        /* Admin bar */
+        .admin-bar {
+            background: linear-gradient(135deg,#0d47a1,#1565c0);
+            color:#fff; border-radius: 14px;
+            padding: .7rem 1rem;
+            display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+            margin-bottom: 1rem;
+        }
+        .admin-bar .btn { background:rgba(255,255,255,.15); border:1px solid rgba(255,255,255,.3); color:#fff; font-size:.82rem; padding:.3rem .8rem; }
+        .admin-bar .btn:hover { background:rgba(255,255,255,.28); }
+
+        /* ── Month summary strip ── */
+        .month-strip {
+            display: flex;
+            align-items: center;
+            gap: .5rem;
+            flex-wrap: wrap;
+            background: #fff;
+            border-radius: 12px;
+            padding: .6rem 1rem;
+            box-shadow: 0 1px 4px rgba(0,0,0,.06);
+            font-size: .84rem;
+        }
+        .strip-label { font-weight: 700; color: #333; }
+        .strip-divider { width: 1px; height: 16px; background: #e0e0e0; margin: 0 .25rem; }
+        .strip-due { margin-left: auto; font-size: .84rem; }
+
+        /* ── Mobile bottom nav ── */
+        .bottom-nav {
+            display: none;
+            position: fixed;
+            bottom: 0; left: 0; right: 0;
+            background: #fff;
+            border-top: 1px solid #e8eaf0;
+            z-index: 1030;
+            padding-bottom: env(safe-area-inset-bottom);
+            box-shadow: 0 -2px 12px rgba(0,0,0,.07);
+        }
+        .bottom-nav a {
+            flex: 1;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            padding: .5rem .2rem .45rem;
+            color: #9e9e9e;
+            text-decoration: none;
+            font-size: .62rem; font-weight: 500;
+            gap: 3px; transition: color .15s;
+        }
+        .bottom-nav a.active { color: var(--washer-500); }
+        .bottom-nav svg { width: 22px; height: 22px; }
+
+        @@media (max-width: 575.98px) {
+            .bottom-nav { display: flex; }
+            .top-nav-links { display: none !important; }
+            .container { padding-left: 12px; padding-right: 12px; }
+            .btn { min-height: 46px; font-size: .95rem; }
+            .machine-header { padding: .85rem 1rem; }
+            .card-body { padding: 1rem; }
+            .table { font-size: .8rem; }
+            .table td, .table th { padding: .4rem .45rem; }
+        }
+        @@media (min-width: 576px) {
+            body { padding-bottom: 1rem; }
+        }
+    </style>
+</head>
+<body>
+<header>
+    <nav class="navbar navbar-expand-sm mb-3">
+        <div class="container">
+            <a class="navbar-brand" asp-page="/Index">Laundry Tracker</a>
+            <a href="/Help" title="Help" class="d-sm-none ms-auto me-2"
+               style="color:rgba(255,255,255,.85);background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;font-weight:700;font-size:.9rem;flex-shrink:0">?</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
+                    data-bs-target="#topNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse top-nav-links" id="topNav">
+                <ul class="navbar-nav me-auto">
+                    @if (User.Identity?.IsAuthenticated == true)
+                    {
+                        <li class="nav-item"><a class="nav-link" asp-page="/Index">Dashboard</a></li>
+                        <li class="nav-item"><a class="nav-link" asp-page="/Consumption">History</a></li>
+                        @if (User.IsInRole("Admin"))
+                        {
+                            <li class="nav-item dropdown">
+                                <a class="nav-link dropdown-toggle" href="#" data-bs-toggle="dropdown">Admin</a>
+                                <ul class="dropdown-menu">
+                                    <li><a class="dropdown-item" asp-page="/Admin/Users">User Management</a></li>
+                                    <li><a class="dropdown-item" asp-page="/Admin/Billing">Billing</a></li>
+                                    <li><a class="dropdown-item" asp-page="/Admin/PowerLogs">Power Logs</a></li>
+                                    <li><a class="dropdown-item" asp-page="/Admin/Tuning">Machine Tuning</a></li>
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li><a class="dropdown-item" asp-page="/Consumption" asp-route-all="true">All History</a></li>
+                                </ul>
+                            </li>
+                        }
+                    }
+                </ul>
+                <ul class="navbar-nav">
+                    <li class="nav-item"><a class="nav-link" asp-page="/Help">?&thinsp;Help</a></li>
+                    @if (User.Identity?.IsAuthenticated == true)
+                    {
+                        <li class="nav-item">
+                            <a class="nav-link" asp-page="/Profile" style="color:rgba(255,255,255,.75)!important">
+                                @User.Identity.Name
+                            </a>
+                        </li>
+                        <li class="nav-item"><a class="nav-link" asp-page="/Logout">Logout</a></li>
+                    }
+                    else
+                    {
+                        <li class="nav-item"><a class="nav-link" asp-page="/Login">Login</a></li>
+                    }
+                </ul>
+            </div>
+        </div>
+    </nav>
+</header>
+
+<div class="container">
+    <main class="pb-2">@RenderBody()</main>
+</div>
+
+@if (User.Identity?.IsAuthenticated == true)
+{
+    <nav class="bottom-nav">
+        <a href="/" class="@(ViewData["Title"]?.ToString() == "Dashboard" ? "active" : "")">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 9.5L12 3l9 6.5V20a1 1 0 01-1 1H4a1 1 0 01-1-1V9.5z"/>
+                <path d="M9 21V12h6v9"/>
+            </svg>
+            Home
+        </a>
+        <a href="/Consumption" class="@(ViewData["Title"]?.ToString()?.Contains("Consumption") == true ? "active" : "")">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>
+                <path d="M8 14h2M8 18h2M12 14h4M12 18h4"/>
+            </svg>
+            History
+        </a>
+        @if (User.IsInRole("Admin"))
+        {
+            <a href="/Admin/Users" class="@(ViewData["Title"]?.ToString()?.Contains("User") == true ? "active" : "")">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="9" cy="7" r="4"/>
+                    <path d="M3 21v-2a4 4 0 014-4h4a4 4 0 014 4v2M16 3.13a4 4 0 010 7.75M21 21v-2a4 4 0 00-3-3.87"/>
+                </svg>
+                Users
+            </a>
+            <a href="/Admin/Billing" class="@(ViewData["Title"]?.ToString()?.Contains("Billing") == true ? "active" : "")">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="5" width="20" height="14" rx="2"/>
+                    <path d="M2 10h20M6 15h4M14 15h4"/>
+                </svg>
+                Billing
+            </a>
+        }
+        <a href="/Profile" class="@(ViewData["Title"]?.ToString() == "My Profile" ? "active" : "")">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="8" r="4"/>
+                <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/>
+            </svg>
+            Profile
+        </a>
+        <a href="/Logout">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/>
+                <polyline points="16 17 21 12 16 7"/>
+                <line x1="21" y1="12" x2="9" y2="12"/>
+            </svg>
+            Logout
+        </a>
+    </nav>
+}
+
+@if (User.IsInRole("Admin"))
+{
+    <div class="container">
+        <div class="text-center text-muted pb-2" style="font-size:.68rem;opacity:.5">
+            Laundry Tracker v@(System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "?")
+        </div>
+    </div>
+}
+
+<script src="~/lib/jquery/dist/jquery.min.js"></script>
+<script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

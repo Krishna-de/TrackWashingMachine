@@ -1,0 +1,187 @@
+@page
+@model TrackWashingMachine.Pages.ProfileModel
+@{
+    ViewData["Title"] = "My Profile";
+}
+
+<h5 class="fw-bold mb-3">My Profile</h5>
+
+<!-- User info -->
+<div class="card mb-3">
+    <div class="card-header"><strong>Account</strong></div>
+    <div class="card-body">
+        <div class="row g-2">
+            <div class="col-6">
+                <div class="stat-lbl">Username</div>
+                <div class="fw-semibold">@User.Identity!.Name</div>
+            </div>
+            <div class="col-6">
+                <div class="stat-lbl">Apartment</div>
+                <div class="fw-semibold">@Model.Apartment</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Change password -->
+<div class="card mb-3">
+    <div class="card-header"><strong>Change Password</strong></div>
+    <div class="card-body">
+        <div class="mb-3">
+            <label class="form-label small fw-semibold">Current Password</label>
+            <input type="password" id="cur-pw" class="form-control" placeholder="Current password" autocomplete="current-password">
+        </div>
+        <div class="mb-3">
+            <label class="form-label small fw-semibold">New Password</label>
+            <input type="password" id="new-pw" class="form-control" placeholder="At least 6 characters" autocomplete="new-password">
+        </div>
+        <div class="mb-3">
+            <label class="form-label small fw-semibold">Confirm New Password</label>
+            <input type="password" id="confirm-pw" class="form-control" placeholder="Repeat new password" autocomplete="new-password">
+        </div>
+        <button class="btn btn-primary w-100" onclick="changePassword()">Save New Password</button>
+        <div id="pw-msg" class="mt-2 small text-center"></div>
+    </div>
+</div>
+
+<!-- Billing history -->
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>Billing History</strong>
+        <small class="text-muted">€0.50 / hr · billed per started hour</small>
+    </div>
+    <div class="card-body p-0">
+        <table class="table table-hover mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Month</th>
+                    <th class="text-center">Cycles</th>
+                    <th class="text-end">Time</th>
+                    <th class="text-end">Due</th>
+                    <th class="text-end">Paid</th>
+                    <th class="text-center">Status</th>
+                </tr>
+            </thead>
+            <tbody id="hist-tbody">
+                <tr><td colspan="6" class="text-center text-muted py-4">Loading…</td></tr>
+            </tbody>
+            <tfoot id="hist-foot" class="table-light fw-semibold" style="display:none">
+                <tr>
+                    <td>Total</td>
+                    <td class="text-center" id="foot-cycles">—</td>
+                    <td class="text-end" id="foot-time">—</td>
+                    <td class="text-end" id="foot-due">—</td>
+                    <td class="text-end" id="foot-paid">—</td>
+                    <td class="text-center" id="foot-balance">—</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+async function changePassword() {
+    const cur     = document.getElementById('cur-pw').value;
+    const nw      = document.getElementById('new-pw').value;
+    const confirm = document.getElementById('confirm-pw').value;
+    const msg     = document.getElementById('pw-msg');
+
+    if (!cur || !nw || !confirm) {
+        msg.textContent = 'All fields are required.';
+        msg.className   = 'mt-2 small text-center text-danger';
+        return;
+    }
+    if (nw !== confirm) {
+        msg.textContent = 'New passwords do not match.';
+        msg.className   = 'mt-2 small text-center text-danger';
+        return;
+    }
+    if (nw.length < 6) {
+        msg.textContent = 'Password must be at least 6 characters.';
+        msg.className   = 'mt-2 small text-center text-danger';
+        return;
+    }
+
+    try {
+        const resp = await fetch('/api/account/password', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ currentPassword: cur, newPassword: nw })
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+            msg.textContent = 'Password updated successfully.';
+            msg.className   = 'mt-2 small text-center text-success';
+            document.getElementById('cur-pw').value     = '';
+            document.getElementById('new-pw').value     = '';
+            document.getElementById('confirm-pw').value = '';
+        } else {
+            msg.textContent = data.error ?? 'Error updating password.';
+            msg.className   = 'mt-2 small text-center text-danger';
+        }
+    } catch {
+        msg.textContent = 'Request failed.';
+        msg.className   = 'mt-2 small text-center text-danger';
+    }
+}
+
+async function loadHistory() {
+    try {
+        const rows = await (await fetch('/api/billing/my/history')).json();
+        const tbody = document.getElementById('hist-tbody');
+        if (!rows.length) {
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">No billing history yet</td></tr>';
+            return;
+        }
+
+        let totCycles = 0, totHours = 0, totDue = 0, totPaid = 0;
+
+        tbody.innerHTML = rows.map(r => {
+            totCycles += r.cycleCount;
+            totHours  += r.totalHours;
+            totDue    += r.amountDue;
+            totPaid   += r.amountPaid;
+
+            const monthLabel = new Date(r.month + '-02')
+                .toLocaleString('default', { month: 'long', year: 'numeric' });
+            const balance = Math.max(0, r.balance);
+            const badge = r.fullyPaid
+                ? '<span class="badge bg-success">Paid</span>'
+                : r.amountPaid > 0
+                    ? '<span class="badge bg-warning text-dark">Partial</span>'
+                    : r.amountDue > 0
+                        ? '<span class="badge bg-danger">Unpaid</span>'
+                        : '<span class="badge bg-secondary">No use</span>';
+            const notesHtml = r.notes
+                ? `<br><small class="text-muted">${r.notes}</small>` : '';
+
+            return `<tr>
+                <td>${monthLabel}${notesHtml}</td>
+                <td class="text-center">${r.cycleCount}</td>
+                <td class="text-end">${(() => { const m = Math.round(r.totalHours * 60); const hh = Math.floor(m/60); return hh > 0 ? `${hh}h ${m%60}m` : `${m}m`; })()}</td>
+                <td class="text-end">€${r.amountDue.toFixed(2)}</td>
+                <td class="text-end">€${r.amountPaid.toFixed(2)}</td>
+                <td class="text-center">${badge}${!r.fullyPaid && r.amountDue > 0 ? `<br><small class="text-danger fw-semibold">€${balance.toFixed(2)} left</small>` : ''}</td>
+            </tr>`;
+        }).join('');
+
+        // Footer totals
+        const totalBalance = Math.max(0, totDue - totPaid);
+        document.getElementById('foot-cycles').textContent  = totCycles;
+        document.getElementById('foot-time').textContent    = Math.round(totHours * 60) + 'min';
+        document.getElementById('foot-due').textContent     = '€' + totDue.toFixed(2);
+        document.getElementById('foot-paid').textContent    = '€' + totPaid.toFixed(2);
+        document.getElementById('foot-balance').innerHTML   = totalBalance > 0.001
+            ? `<span class="text-danger">€${totalBalance.toFixed(2)} owed</span>`
+            : `<span class="text-success">All paid</span>`;
+        document.getElementById('hist-foot').style.display = '';
+    } catch {
+        document.getElementById('hist-tbody').innerHTML =
+            '<tr><td colspan="6" class="text-center text-danger py-4">Failed to load history</td></tr>';
+    }
+}
+
+loadHistory();
+</script>
+}

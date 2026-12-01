@@ -1,0 +1,280 @@
+@page
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin")]
+@{
+    ViewData["Title"] = "Power Logs";
+}
+
+<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+    <h5 class="mb-0 fw-bold">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1565c0"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-1">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+        </svg>
+        Power Logs
+    </h5>
+    <div class="d-flex gap-2 align-items-center">
+        <a href="/api/admin/powerlogs/download" class="btn btn-sm btn-outline-primary" id="powerlogs-btn"
+           title="Download every power-sample CSV as one zip">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-1"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Download all<span id="powerlogs-count"></span>
+        </a>
+        <select id="filterMachine" class="form-select form-select-sm" style="width:auto">
+            <option value="">All machines</option>
+            <option value="Washer">Washer</option>
+            <option value="Dryer">Dryer</option>
+        </select>
+        <span id="logCount" class="text-muted" style="font-size:.82rem;white-space:nowrap"></span>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table mb-0" id="logTable">
+                <thead>
+                    <tr>
+                        <th>Machine</th>
+                        <th>Cycle Start</th>
+                        <th>Duration</th>
+                        <th>Samples</th>
+                        <th class="text-end">Peak</th>
+                        <th class="text-end">Avg</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="logBody">
+                    <tr><td colspan="7" class="text-center text-muted py-4">Loading…</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ── Chart Modal ── -->
+<div class="modal fade" id="chartModal" tabindex="-1">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content" style="border-radius:16px;overflow:hidden">
+            <div class="modal-header" id="chartModalHeader" style="background:linear-gradient(135deg,#0d47a1,#1565c0);color:#fff;border:none">
+                <h6 class="modal-title fw-bold mb-0" id="chartTitle">Power Profile</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body pb-1">
+                <!-- Meta strip -->
+                <div class="d-flex gap-3 flex-wrap mb-3" id="chartMeta" style="font-size:.83rem;color:#555"></div>
+                <!-- Chart -->
+                <div style="position:relative;height:340px">
+                    <canvas id="powerChart"></canvas>
+                </div>
+                <!-- Threshold legend -->
+                <div id="threshLegend" class="mt-2 text-muted" style="font-size:.78rem"></div>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <a id="csvDownloadLink" href="#" class="btn btn-sm btn-outline-secondary" download>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-1">
+                        <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+                        <polyline points="7 10 12 15 17 10"/>
+                        <line x1="12" y1="15" x2="12" y2="3"/>
+                    </svg>
+                    Download CSV
+                </a>
+                <button type="button" class="btn btn-sm btn-primary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<!-- Chart.js from CDN — loaded only on this page -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+// ── Helpers ──────────────────────────────────────────────────────────────
+const fmt = {
+    date: d => d ? new Date(d).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}) : '—',
+    mins: m => {
+        const h = Math.floor(m / 60), mn = Math.round(m % 60);
+        return h > 0 ? `${h}h ${mn}m` : `${mn}m`;
+    }
+};
+
+const MACHINE_COLORS = {
+    Washer: { border: '#1565c0', bg: 'rgba(21,101,192,.10)', thresh: '#e53935' },
+    Dryer:  { border: '#c64f00', bg: 'rgba(198,79,0,.10)',   thresh: '#e53935' }
+};
+
+// ── State ────────────────────────────────────────────────────────────────
+let allLogs = [];
+let chartInst = null;
+
+// ── Load log list ────────────────────────────────────────────────────────
+async function loadLogs() {
+    const res  = await fetch('/api/admin/powerlogs');
+    allLogs    = await res.json();
+    renderTable(allLogs);
+}
+
+function renderTable(logs) {
+    const machine = document.getElementById('filterMachine').value;
+    const rows    = machine ? logs.filter(l => l.machine === machine) : logs;
+    document.getElementById('logCount').textContent = `${rows.length} cycle${rows.length !== 1 ? 's' : ''}`;
+
+    if (rows.length === 0) {
+        document.getElementById('logBody').innerHTML =
+            '<tr><td colspan="7" class="text-center text-muted py-4">No power logs found yet. Logs are created after each cycle.</td></tr>';
+        return;
+    }
+
+    document.getElementById('logBody').innerHTML = rows.map(l => {
+        const cls = l.machine === 'Washer' ? 'badge-washer' : 'badge-dryer';
+        return `<tr style="cursor:pointer" onclick="openChart('${l.filename}','${l.machine}',${l.startThresholdW})">
+            <td><span class="px-2 py-1 rounded ${cls}">${l.machine}</span></td>
+            <td>${fmt.date(l.cycleStart)}</td>
+            <td>${fmt.mins(l.durationMinutes)}</td>
+            <td class="text-muted">${l.sampleCount}</td>
+            <td class="text-end fw-600">${l.peakWatts} W</td>
+            <td class="text-end text-muted">${l.avgWatts} W</td>
+            <td class="text-end">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#aaa"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+                </svg>
+            </td>
+        </tr>`;
+    }).join('');
+}
+
+document.getElementById('filterMachine').addEventListener('change', () => renderTable(allLogs));
+
+// ── Open chart modal ─────────────────────────────────────────────────────
+async function openChart(filename, machine, thresholdW) {
+    // Set download link — points to raw CSV endpoint so browser downloads actual file
+    document.getElementById('csvDownloadLink').href = `/api/admin/powerlogs/raw/${encodeURIComponent(filename)}`;
+    document.getElementById('csvDownloadLink').setAttribute('download', filename);
+
+    // Locate metadata
+    const meta  = allLogs.find(l => l.filename === filename) ?? {};
+    const color = MACHINE_COLORS[machine] ?? MACHINE_COLORS.Washer;
+
+    // Update modal header color
+    const hdr = document.getElementById('chartModalHeader');
+    hdr.style.background = machine === 'Dryer'
+        ? 'linear-gradient(135deg,#c64f00,#f57c00)'
+        : 'linear-gradient(135deg,#0d47a1,#1565c0)';
+
+    document.getElementById('chartTitle').textContent =
+        `${machine} — ${fmt.date(meta.cycleStart)}`;
+
+    document.getElementById('chartMeta').innerHTML = `
+        <span><strong>Duration:</strong> ${fmt.mins(meta.durationMinutes ?? 0)}</span>
+        <span style="color:#ccc">|</span>
+        <span><strong>Peak:</strong> ${meta.peakWatts ?? 0} W</span>
+        <span style="color:#ccc">|</span>
+        <span><strong>Avg:</strong> ${meta.avgWatts ?? 0} W</span>
+        <span style="color:#ccc">|</span>
+        <span><strong>Samples:</strong> ${meta.sampleCount ?? 0} (every 5 s)</span>`;
+
+    document.getElementById('threshLegend').innerHTML =
+        `<span style="display:inline-block;width:28px;height:2px;background:#e53935;vertical-align:middle;margin-right:5px;border-top:2px dashed #e53935"></span>` +
+        `Start threshold: ${thresholdW} W — machine counts as running above this line`;
+
+    // Show modal immediately (chart renders while visible)
+    const modal = new bootstrap.Modal(document.getElementById('chartModal'));
+    modal.show();
+
+    // Fetch data
+    const res  = await fetch(`/api/admin/powerlogs/${encodeURIComponent(filename)}`);
+    const data = await res.json();
+
+    const labels = data.map(d => d.elapsedMin);
+    const values = data.map(d => d.powerW);
+
+    // Destroy previous chart
+    if (chartInst) { chartInst.destroy(); chartInst = null; }
+
+    const ctx = document.getElementById('powerChart').getContext('2d');
+    chartInst = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels,
+            datasets: [
+                {
+                    label: 'Power (W)',
+                    data: values,
+                    borderColor: color.border,
+                    backgroundColor: color.bg,
+                    borderWidth: 1.5,
+                    pointRadius: data.length > 300 ? 0 : 2,  // hide dots for long cycles
+                    pointHoverRadius: 4,
+                    fill: true,
+                    tension: 0.25
+                },
+                {
+                    label: `Start threshold (${thresholdW} W)`,
+                    data: labels.map(() => thresholdW),
+                    borderColor: color.thresh,
+                    borderWidth: 1.5,
+                    borderDash: [6, 4],
+                    pointRadius: 0,
+                    fill: false,
+                    tension: 0
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { position: 'top', labels: { font: { size: 12 }, boxWidth: 20 } },
+                tooltip: {
+                    callbacks: {
+                        title: items => `${items[0].label} min`,
+                        label: item => item.datasetIndex === 0
+                            ? ` ${item.raw.toFixed(1)} W`
+                            : ` ${item.raw} W (threshold)`
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    title: { display: true, text: 'Elapsed (minutes)', font: { size: 11 } },
+                    ticks: {
+                        maxTicksLimit: 12,
+                        callback: v => `${Number(labels[v] ?? v).toFixed(0)}`
+                    },
+                    grid: { color: '#f0f0f0' }
+                },
+                y: {
+                    title: { display: true, text: 'Power (W)', font: { size: 11 } },
+                    min: 0,
+                    grid: { color: '#f0f0f0' }
+                }
+            }
+        }
+    });
+}
+
+// Label the download button with what is actually available, and disable it when the
+// Logs folder is empty (traces are pruned after 31 days by the monitor).
+(async function loadPowerLogInfo() {
+    try {
+        const d   = await (await fetch('/api/admin/powerlogs/info')).json();
+        const el  = document.getElementById('powerlogs-count');
+        const btn = document.getElementById('powerlogs-btn');
+        if (!el || !btn) return;
+        if (!d.count) {
+            el.textContent = ' (none)';
+            btn.classList.add('disabled');
+            btn.setAttribute('aria-disabled', 'true');
+            btn.removeAttribute('href');
+            btn.title = 'No power-sample CSVs on disk yet';
+            return;
+        }
+        const mb = d.bytes / 1048576;
+        el.textContent = ` (${d.count}, ${mb < 0.1 ? '<0.1' : mb.toFixed(1)} MB)`;
+    } catch { /* label is cosmetic */ }
+})();
+
+loadLogs();
+</script>
+}

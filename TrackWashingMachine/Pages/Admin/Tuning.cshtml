@@ -1,0 +1,193 @@
+@page
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin")]
+@{
+    ViewData["Title"] = "Machine Tuning";
+}
+
+<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+    <h5 class="mb-0 fw-bold">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1565c0"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-1">
+            <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+            <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+            <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+            <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/>
+            <line x1="17" y1="16" x2="23" y2="16"/>
+        </svg>
+        Machine Tuning
+    </h5>
+    <a href="/Admin/PowerLogs" class="btn btn-sm btn-outline-secondary">View power logs</a>
+</div>
+
+<div class="alert alert-light border small">
+    <strong>How detection works.</strong>
+    A cycle <em>starts</em> once power stays at or above the start threshold for the debounce
+    count, and <em>ends</em> once power stays below the end threshold for the end delay.
+    Billing stops at the last moment real power was drawn, so the end delay is detection
+    headroom and is never charged. When no cycle is running and power stays below the idle
+    watts for the idle shutoff, the plug is switched off.
+    <div class="mt-2 text-muted">
+        Saved here, not in <code>appsettings.json</code> — deploys restore that file, which
+        would silently revert your changes. Takes effect on the next poll; no restart.
+    </div>
+</div>
+
+<div id="tuning-alert"></div>
+<div id="tuning-cards" class="row g-3">
+    <div class="col-12 text-center text-muted py-4">Loading…</div>
+</div>
+
+@section Scripts {
+<script>
+const FIELDS = [
+    { key: 'startThresholdW',      label: 'Start threshold',  unit: 'W',       step: '0.1', hint: 'Power must reach this to begin a cycle' },
+    { key: 'startDebounceSamples', label: 'Start debounce',   unit: 'polls',   step: '1',   hint: 'Consecutive 5 s polls above the threshold (3 = 15 s)' },
+    { key: 'endThresholdW',        label: 'End threshold',    unit: 'W',       step: '0.1', hint: 'Below this counts as "not working" — must exceed standby' },
+    { key: 'endDelaySeconds',      label: 'End delay',        unit: 's',       step: '10',  hint: 'How long below the end threshold before the cycle closes' },
+    { key: 'idleWatts',            label: 'Idle watts',       unit: 'W',       step: '0.1', hint: 'Below this with no cycle running counts as idle' },
+    { key: 'idleShutoffSeconds',   label: 'Idle shutoff',     unit: 's',       step: '10',  hint: 'How long idle before the plug is switched off' },
+    { key: 'deepOffWatts',         label: 'Deep-off watts',   unit: 'W',       step: '0.1', hint: 'Near-zero power means finished, not paused — must be below the end threshold' },
+    { key: 'deepOffSeconds',       label: 'Deep-off delay',   unit: 's',       step: '10',  hint: 'Closes the cycle early at that level, so the plug switches off sooner (0 = disabled)' },
+    { key: 'coolDownGuardSeconds', label: 'Cool-down guard',  unit: 's',       step: '10',  hint: 'Never cut the plug within this long of real power draw — protects a dryer tumbling to cool the drum (0 = off)' }
+];
+
+function esc(s) {
+    return (s ?? '').toString().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+async function loadTuning() {
+    const wrap = document.getElementById('tuning-cards');
+    try {
+        const list = await (await fetch('/api/admin/tuning')).json();
+        wrap.innerHTML = list.map(m => {
+            const isDryer  = m.machine === 'Dryer';
+            const isLegacy = (m.current.algorithm || 'v2').toLowerCase() === 'legacy';
+            const live = m.live.running
+                ? '<span class="badge bg-danger">cycle running</span>'
+                : m.live.plugOn ? '<span class="badge bg-success">plug on</span>'
+                                : '<span class="badge bg-secondary">plug off</span>';
+            const rows = FIELDS.map(f => `
+                <div class="mb-2">
+                    <label class="form-label mb-1 small fw-semibold">
+                        ${f.label} <span class="text-muted fw-normal">(${f.unit})</span>
+                    </label>
+                    <input type="number" step="${f.step}" class="form-control form-control-sm"
+                           data-machine="${esc(m.machine)}" data-key="${f.key}"
+                           value="${m.current[f.key]}">
+                    <div class="form-text" style="font-size:.72rem">
+                        ${f.hint} · default ${m.defaults[f.key]}
+                    </div>
+                </div>`).join('');
+            return `
+            <div class="col-md-6">
+                <div class="card h-100">
+                    <div class="card-header d-flex justify-content-between align-items-center"
+                         style="background:${isDryer ? 'linear-gradient(135deg,#c64f00,#f57c00)' : 'linear-gradient(135deg,#0d47a1,#1565c0)'}">
+                        <span class="fw-semibold text-white">${esc(m.machine)}</span>
+                        <span class="small text-white" style="opacity:.9">
+                            ${m.live.powerW.toFixed(1)} W ${live}
+                        </span>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3 p-2 rounded" style="background:#f6f8fc;border:1px solid #e3e8f2">
+                            <div class="small fw-semibold mb-1">Detection algorithm</div>
+                            <div class="btn-group btn-group-sm w-100" role="group">
+                                <button class="btn ${isLegacy ? 'btn-outline-secondary' : 'btn-primary'}"
+                                        onclick="applyPreset('${esc(m.machine)}','v2',this)">
+                                    Improved (v2)${isLegacy ? '' : ' ✓'}
+                                </button>
+                                <button class="btn ${isLegacy ? 'btn-warning' : 'btn-outline-secondary'}"
+                                        onclick="applyPreset('${esc(m.machine)}','legacy',this)">
+                                    Legacy${isLegacy ? ' ✓' : ''}
+                                </button>
+                            </div>
+                            <div class="form-text" style="font-size:.72rem">
+                                ${isLegacy
+                                    ? 'Legacy: billed to the end of the cool-down, no start debounce, no deep-off.'
+                                    : 'v2: billed to last real power draw, 3-poll start debounce, deep-off fast path.'}
+                                Switching replaces every value below.
+                            </div>
+                        </div>
+                        ${rows}
+                        <div class="d-flex gap-2 mt-3">
+                            <button class="btn btn-sm btn-primary" onclick="saveTuning('${esc(m.machine)}', this)">Save</button>
+                            <button class="btn btn-sm btn-outline-secondary" onclick="resetDefaults('${esc(m.machine)}')">Reset to defaults</button>
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+        }).join('');
+        window._tuningDefaults = Object.fromEntries(list.map(m => [m.machine, m.defaults]));
+        window._tuningAlg      = Object.fromEntries(list.map(m => [m.machine, m.current.algorithm || 'v2']));
+    } catch {
+        wrap.innerHTML = '<div class="col-12 text-center text-danger py-4">Failed to load tuning</div>';
+    }
+}
+
+async function applyPreset(machine, preset, btn) {
+    const label = preset === 'legacy' ? 'Legacy' : 'Improved (v2)';
+    if (!confirm(`Switch ${machine} to ${label}?
+
+This replaces all tuning values for this machine and takes effect on the next poll.`)) return;
+    btn.disabled = true;
+    try {
+        const resp = await fetch('/api/admin/tuning', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ machine, preset })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok) { flash('success', `${machine} switched to ${label}`); loadTuning(); }
+        else         { flash('danger', data.error ?? 'Switch failed'); btn.disabled = false; }
+    } catch { flash('danger', 'Connection error'); btn.disabled = false; }
+}
+
+function resetDefaults(machine) {
+    const d = (window._tuningDefaults || {})[machine];
+    if (!d) return;
+    document.querySelectorAll(`input[data-machine="${machine}"]`).forEach(i => {
+        if (d[i.dataset.key] !== undefined) i.value = d[i.dataset.key];
+    });
+    flash('info', `${machine}: defaults filled in — press Save to apply.`);
+}
+
+async function saveTuning(machine, btn) {
+    const body = { machine, algorithm: (window._tuningAlg || {})[machine] || 'v2' };
+    document.querySelectorAll(`input[data-machine="${machine}"]`).forEach(i => {
+        const v = parseFloat(i.value);
+        if (Number.isFinite(v)) body[i.dataset.key] = v;
+    });
+
+    btn.disabled = true;
+    const original = btn.textContent;
+    btn.textContent = 'Saving…';
+    try {
+        const resp = await fetch('/api/admin/tuning', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok) { flash('success', data.message ?? `${machine} updated`); loadTuning(); }
+        else         { flash('danger', data.error ?? 'Save failed'); }
+    } catch {
+        flash('danger', 'Connection error');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = original;
+    }
+}
+
+function flash(kind, msg) {
+    document.getElementById('tuning-alert').innerHTML =
+        `<div class="alert alert-${kind} py-2 small">${esc(msg)}</div>`;
+    setTimeout(() => { document.getElementById('tuning-alert').innerHTML = ''; }, 6000);
+}
+
+loadTuning();
+setInterval(() => {
+    // Refresh only the live power readout; never clobber a half-typed edit.
+    if (!document.activeElement || document.activeElement.tagName !== 'INPUT') loadTuning();
+}, 15000);
+</script>
+}
