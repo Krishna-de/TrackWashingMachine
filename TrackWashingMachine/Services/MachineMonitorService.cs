@@ -34,7 +34,7 @@ public class MachineMonitorService : BackgroundService
     /// just pause the monitor; only a plug gone this long (lost power, lost Wi-Fi) ends the
     /// cycle, billed to its last real power draw so the outage itself is never charged.
     /// </summary>
-    private static readonly TimeSpan UnreachableEndAfter = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan UnreachableEndAfter = TimeSpan.FromMinutes(10);
 
     /// <summary>Clock, replaceable in tests.</summary>
     internal Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;

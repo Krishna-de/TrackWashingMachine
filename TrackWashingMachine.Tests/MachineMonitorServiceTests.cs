@@ -354,7 +354,7 @@ public class MachineMonitorServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UnreachableFor15Minutes_ClosesCycleAtLastActivity()
+    public async Task UnreachableFor10Minutes_ClosesCycleAtLastActivity()
     {
         var clock = new DateTime(2026, 11, 28, 12, 0, 0, DateTimeKind.Utc);
         _sut.UtcNow = () => clock;
@@ -366,16 +366,16 @@ public class MachineMonitorServiceTests : IAsyncLifetime
 
         clock = clock.AddMinutes(1);
         await UnreachableAsync();                           // 12:31 plug goes silent
-        clock = clock.AddMinutes(14);
-        await UnreachableAsync();                           // 12:45 — 14 min: still held
+        clock = clock.AddMinutes(9);
+        await UnreachableAsync();                           // 12:40 — 9 min: still held
         Assert.True(_sut.CycleRunning);
 
         clock = clock.AddMinutes(1);
-        await UnreachableAsync();                           // 12:46 — 15 min: closed
+        await UnreachableAsync();                           // 12:41 — 10 min: closed
         Assert.False(_sut.CycleRunning);
 
         var rec = Assert.Single(await RecordsAsync());
-        Assert.Equal(new DateTime(2026, 11, 28, 12, 30, 0, DateTimeKind.Utc), rec.End);   // not 12:46
+        Assert.Equal(new DateTime(2026, 11, 28, 12, 30, 0, DateTimeKind.Utc), rec.End);   // not 12:41
         Assert.True(rec.Kwh > 0);
     }
 
