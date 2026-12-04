@@ -48,36 +48,35 @@ public class TapoService : ITapoService
     }
 
     /// <summary>
-    /// Runs <paramref name="action"/> inside the serial lock with automatic
-    /// connect/reconnect.  On any error the session is invalidated so the next
-    /// call re-handshakes.
+    /// Runs <paramref name="action"/> inside the serial lock with automatic connect/reconnect.
+    /// A failed request is retried once on a fresh session: the plug drops KLAP sessions on
+    /// its own schedule, and one stale-session error should not cost a whole poll. If the
+    /// retry fails too, the session is invalidated and the error propagates.
     /// </summary>
     private async Task<T> CallAsync<T>(Func<TapoPlug, Task<T>> action)
     {
         await _lock.WaitAsync();
         try
         {
-            try
+            for (var attempt = 1; ; attempt++)
             {
-                await EnsureConnectedAsync();
-            }
-            catch (Exception ex)
-            {
-                _connected = false;
-                _logger.LogWarning(ex, "Tapo connect failed for {Ip} — will retry next poll", _ip);
-                throw;
-            }
-
-            try
-            {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                return await action(_plug!).WaitAsync(cts.Token);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Tapo request failed for {Ip} — session will be reset", _ip);
-                _connected = false;
-                throw;
+                try
+                {
+                    await EnsureConnectedAsync();
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    return await action(_plug!).WaitAsync(cts.Token);
+                }
+                catch (Exception ex) when (attempt == 1)
+                {
+                    _connected = false;
+                    _logger.LogDebug(ex, "Tapo request to {Ip} failed — reconnecting and retrying once", _ip);
+                }
+                catch (Exception ex)
+                {
+                    _connected = false;
+                    _logger.LogWarning(ex, "Tapo request to {Ip} failed after a retry — will try again next poll", _ip);
+                    throw;
+                }
             }
         }
         finally
@@ -154,7 +153,12 @@ public class TapoService : ITapoService
     //public Task<double> GetEnergyDataAsync(DateTime start, DateTime end) =>
     //    Task.FromResult(0.0);
 
-    public async Task<bool> IsOnAsync()
+    /// <summary>
+    /// Whether the plug's relay is on, or null when the plug could not be read.
+    /// "Couldn't reach it" must never read as "off": the monitor ends a cycle after a few
+    /// "off" polls, so a short Wi-Fi drop used to cut one drying session into several records.
+    /// </summary>
+    public async Task<bool?> TryIsOnAsync()
     {
         if (!IsConfigured) return false;
         try
@@ -162,7 +166,7 @@ public class TapoService : ITapoService
             var info = await CallAsync(p => p.GetInfoAsync());
             return info.DeviceOn;
         }
-        catch { return false; }
+        catch { return null; }
     }
 
     // ── Demo simulation (when IP not configured) ───────────────────────────
