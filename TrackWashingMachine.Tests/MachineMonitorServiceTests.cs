@@ -96,7 +96,7 @@ public class MachineMonitorServiceTests : IAsyncLifetime
     /// </summary>
     private async Task TickAsync(bool plugOn, double powerW, int times = 1)
     {
-        _tapo.IsOnAsync().Returns(plugOn);
+        _tapo.TryIsOnAsync().Returns((bool?)plugOn);
         _tapo.GetCurrentPowerAsync().Returns(powerW);
         // The monitor reads TryGetCurrentPowerAsync (null = unreachable); an unmocked call
         // returns null and every tick is skipped.
@@ -296,7 +296,7 @@ public class MachineMonitorServiceTests : IAsyncLifetime
     public async Task IdleAutoOff_FiresWhenNoUserClaimed_AfterIdleThreshold()
     {
         // No user claim — plug is on but idle (machine left running with no laundry)
-        _tapo.IsOnAsync().Returns(true);
+        _tapo.TryIsOnAsync().Returns((bool?)true);
         _tapo.GetCurrentPowerAsync().Returns(0.5);
         _tapo.TryGetCurrentPowerAsync().Returns((double?)0.5);
 
@@ -305,5 +305,92 @@ public class MachineMonitorServiceTests : IAsyncLifetime
             await _sut.TickAsync();
 
         await _tapo.Received().TurnOffAsync();
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // Unreachable plug is not a plug that was switched off
+    // ──────────────────────────────────────────────────────────────────────
+
+    /// <summary>Simulate polls where the plug does not answer at all.</summary>
+    private async Task UnreachableAsync(int times = 1)
+    {
+        _tapo.TryIsOnAsync().Returns((bool?)null);
+        _tapo.TryGetCurrentPowerAsync().Returns((double?)null);
+        for (var i = 0; i < times; i++)
+            await _sut.TickAsync();
+    }
+
+    private async Task<List<(DateTime Start, DateTime? End, double? Kwh)>> RecordsAsync()
+    {
+        var cmd = _keepAlive.CreateCommand();
+        cmd.CommandText = "SELECT StartTime, EndTime, EnergyUsedKWh FROM ConsumptionRecords ORDER BY Id";
+        var list = new List<(DateTime, DateTime?, double?)>();
+        using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+            list.Add((DateTime.Parse(r.GetString(0), null, System.Globalization.DateTimeStyles.RoundtripKind),
+                      r.IsDBNull(1) ? null : DateTime.Parse(r.GetString(1), null, System.Globalization.DateTimeStyles.RoundtripKind),
+                      r.IsDBNull(2) ? null : r.GetDouble(2)));
+        return list;
+    }
+
+    [Fact]
+    public async Task UnreachablePlug_MidCycle_KeepsOneRecord()
+    {
+        // The 28 Nov case: one drying session, Wi-Fi drops for longer than the 3-poll
+        // plug-off debounce. It used to end the cycle and auto-resume opened a new one.
+        await _sut.StartCycleAsync(TestUserId, TestUser);
+        await TickAsync(plugOn: true, powerW: 300);
+        Assert.True(_sut.CycleRunning);
+
+        await UnreachableAsync(times: 10);              // ~50 s without an answer
+        Assert.True(_sut.CycleRunning);
+
+        await TickAsync(plugOn: true, powerW: 300);     // back, still drying
+        await TickAsync(plugOn: true, powerW: 0.5, times: 3);   // finishes normally (15 s end delay)
+
+        var rec = Assert.Single(await RecordsAsync());
+        Assert.NotNull(rec.End);
+        Assert.True(rec.Kwh > 0);
+    }
+
+    [Fact]
+    public async Task UnreachableFor15Minutes_ClosesCycleAtLastActivity()
+    {
+        var clock = new DateTime(2026, 11, 28, 12, 0, 0, DateTimeKind.Utc);
+        _sut.UtcNow = () => clock;
+
+        await _sut.StartCycleAsync(TestUserId, TestUser);
+        await TickAsync(plugOn: true, powerW: 300);         // 12:00 starts
+        clock = clock.AddMinutes(30);
+        await TickAsync(plugOn: true, powerW: 300);         // 12:30 last real activity
+
+        clock = clock.AddMinutes(1);
+        await UnreachableAsync();                           // 12:31 plug goes silent
+        clock = clock.AddMinutes(14);
+        await UnreachableAsync();                           // 12:45 — 14 min: still held
+        Assert.True(_sut.CycleRunning);
+
+        clock = clock.AddMinutes(1);
+        await UnreachableAsync();                           // 12:46 — 15 min: closed
+        Assert.False(_sut.CycleRunning);
+
+        var rec = Assert.Single(await RecordsAsync());
+        Assert.Equal(new DateTime(2026, 11, 28, 12, 30, 0, DateTimeKind.Utc), rec.End);   // not 12:46
+        Assert.True(rec.Kwh > 0);
+    }
+
+    [Fact]
+    public async Task PlugSwitchedOff_ClosedCycleKeepsItsEnergy()
+    {
+        await _sut.StartCycleAsync(TestUserId, TestUser);
+        await TickAsync(plugOn: true,  powerW: 1800, times: 12);  // one minute at 1.8 kW
+        await TickAsync(plugOn: false, powerW: 0,    times: 3);   // really switched off
+
+        Assert.False(_sut.CycleRunning);
+        var rec = Assert.Single(await RecordsAsync());
+        Assert.NotNull(rec.End);
+        // 12 polls × 5 s × 1800 W = 0.030 kWh. It used to be stored as 0, which a dispute
+        // reads as "the machine never ran".
+        Assert.Equal(0.030, rec.Kwh!.Value, 3);
     }
 }

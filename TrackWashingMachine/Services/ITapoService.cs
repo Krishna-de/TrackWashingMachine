@@ -9,5 +9,5 @@ public interface ITapoService
     Task<double> GetTotalEnergyAsync();                          // kWh — today's cumulative counter
     Task<double> GetMonthEnergyAsync();                          // kWh — current calendar month total from device
     //Task<double> GetEnergyDataAsync(DateTime start, DateTime end); // kWh — exact window via device API
-    Task<bool> IsOnAsync();
+    Task<bool?> TryIsOnAsync();                                   // relay state; null = plug unreachable
 }

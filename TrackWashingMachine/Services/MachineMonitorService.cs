@@ -27,6 +27,17 @@ public class MachineMonitorService : BackgroundService
     private double?  _startEnergy;      // null = reading failed; skip energy calc at end
     private int      _activeRecordId;
     private int      _readFailures;   // consecutive failed plug reads
+    /// <summary>When the current run of failed reads began; null while the plug answers.</summary>
+    private DateTime? _unreachableSince;
+    /// <summary>
+    /// How long a plug may stay unreachable before a running cycle is closed. Short drops
+    /// just pause the monitor; only a plug gone this long (lost power, lost Wi-Fi) ends the
+    /// cycle, billed to its last real power draw so the outage itself is never charged.
+    /// </summary>
+    private static readonly TimeSpan UnreachableEndAfter = TimeSpan.FromMinutes(15);
+
+    /// <summary>Clock, replaceable in tests.</summary>
+    internal Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
     /// <summary>Last poll where power was at or above the end threshold —
     /// the true end of work, used for billing instead of the cool-down expiry.</summary>
     private DateTime _lastActiveAt;
@@ -255,32 +266,35 @@ public class MachineMonitorService : BackgroundService
     // ── Main poll tick ─────────────────────────────────────────────────────
     internal async Task TickAsync()
     {
-        var now = DateTime.UtcNow;
+        var now = UtcNow();
 
-        PlugOn = await _tapo.IsOnAsync();
-
-        // A failed plug read returns null, not 0. Treating an unreachable plug as "0 W"
-        // used to advance the end-delay and idle timers as though the machine had stopped —
-        // a run of failures looked exactly like a finished cycle. Skip the tick instead.
-        double power;
-        if (PlugOn)
+        // A plug that does not answer is neither on nor off. Both reads return null when the
+        // plug cannot be reached, and the tick is skipped so no timer advances on a guess.
+        // Reading a failed request as "off" used to let three dropped polls (15 s of Wi-Fi
+        // trouble) end the cycle, after which auto-resume opened a new one: one drying
+        // session became several records, each rounded up separately.
+        var on = await _tapo.TryIsOnAsync();
+        double? reading = on switch
         {
-            var reading = await _tapo.TryGetCurrentPowerAsync();
-            if (reading is null)
-            {
-                _readFailures++;
-                if (_readFailures == 1 || _readFailures % 12 == 0)
-                    _logger.LogWarning("{Machine} plug unreachable ({N} consecutive reads) — holding state",
-                                       MachineName, _readFailures);
-                return;   // no timers advance on an unknown reading
-            }
-            _readFailures = 0;
-            power = reading.Value;
-        }
-        else
+            true  => await _tapo.TryGetCurrentPowerAsync(),
+            false => 0,
+            null  => null
+        };
+        if (on is null || reading is null)
         {
-            power = 0;
+            _readFailures++;
+            _unreachableSince ??= now;
+            if (_readFailures == 1 || _readFailures % 12 == 0)
+                _logger.LogWarning("{Machine} plug unreachable ({N} consecutive reads, {Min:F0} min) — holding state",
+                                   MachineName, _readFailures, (now - _unreachableSince.Value).TotalMinutes);
+            if (_cycleRunning && _activeRecordId > 0 && now - _unreachableSince.Value >= UnreachableEndAfter)
+                await EndUnreachableCycleAsync(now);
+            return;
         }
+        _readFailures     = 0;
+        _unreachableSince = null;
+        PlugOn = on.Value;
+        var power = reading.Value;
         CurrentPowerW = power;
 
         if (!PlugOn) _plugOffCount++;
@@ -297,7 +311,7 @@ public class MachineMonitorService : BackgroundService
         // ── Stuck-cycle guard (>4 h) ──────────────────────────────────────
         if (_cycleRunning && _activeRecordId > 0 && (now - _startTime).TotalHours > MaxCycleHours)
         {
-            await repo.EndRecordAsync(_activeRecordId, now, 0);
+            await repo.EndRecordAsync(_activeRecordId, now, PowerLogKWh());
             await _tapo.TurnOffAsync();
             _eventLog.Write("cycle_force_ended", MachineName, new {
                 user_id = _currentUserId, username = _currentUsername,
@@ -313,7 +327,9 @@ public class MachineMonitorService : BackgroundService
         // ── Plug-off debounce: end cycle only after N consecutive false reads ──
         if (_plugOffCount >= PlugOffDebounce && _cycleRunning && _activeRecordId > 0)
         {
-            await repo.EndRecordAsync(_activeRecordId, now, 0);
+            // The plug really reported "off". Record the energy it drew rather than 0 — a
+            // dispute reads 0 kWh as "the machine never ran".
+            await repo.EndRecordAsync(_activeRecordId, now, PowerLogKWh());
             _eventLog.Write("cycle_aborted_plug_off", MachineName, new {
                 user_id = _currentUserId, username = _currentUsername,
                 started_at = _startTime.ToString("o"), ended_at = now.ToString("o"),
@@ -477,8 +493,7 @@ public class MachineMonitorService : BackgroundService
                 catch (Exception ex) { _logger.LogWarning(ex, "{Machine} could not read end energy — falling back to power log", MachineName); }
             }
             // Fallback: compute kWh from sampled power readings (PollSeconds per sample)
-            if (usedKWh == 0 && _powerLog is { Count: > 0 })
-                usedKWh = Math.Round(_powerLog.Sum(s => s.PowerW) * PollSeconds / 3_600_000.0, 4);
+            if (usedKWh == 0) usedKWh = PowerLogKWh();
             // Bill to the last poll that drew real power, not to the cool-down expiry.
             // The end-delay exists to avoid splitting a cycle across a soak phase; charging
             // for it added ~10 min of dead time to every cycle and turned a brief spike
@@ -518,7 +533,7 @@ public class MachineMonitorService : BackgroundService
 
         _currentUserId   = userId;
         _currentUsername = username;
-        _claimedAt       = DateTime.UtcNow;
+        _claimedAt       = UtcNow();
         _lowPowerSeconds = 0;
 
         using var scope = _scopeFactory.CreateScope();
@@ -537,13 +552,43 @@ public class MachineMonitorService : BackgroundService
         using var scope = _scopeFactory.CreateScope();
         if (_cycleRunning && _activeRecordId > 0)
             await scope.ServiceProvider.GetRequiredService<ConsumptionRepository>()
-                       .EndRecordAsync(_activeRecordId, DateTime.UtcNow, 0);
+                       .EndRecordAsync(_activeRecordId, UtcNow(), PowerLogKWh());
 
         await _tapo.TurnOffAsync();
         FlushPowerLog();
         await FullResetAsync(scope.ServiceProvider.GetRequiredService<MachineStateRepository>());
         _logger.LogInformation("{Machine} stopped manually", MachineName);
     }
+
+    /// <summary>
+    /// Closes a cycle whose plug has not answered for <see cref="UnreachableEndAfter"/>.
+    /// Billed to the last poll that drew real power: nothing is known after that, and the
+    /// tenant must not pay for the outage. The claim is kept, so if the plug comes back
+    /// with the machine still running, auto-resume picks the same tenant up again.
+    /// </summary>
+    private async Task EndUnreachableCycleAsync(DateTime now)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var repo      = scope.ServiceProvider.GetRequiredService<ConsumptionRepository>();
+        var billedEnd = _lastActiveAt > _startTime ? _lastActiveAt : _startTime;
+        await repo.EndRecordAsync(_activeRecordId, billedEnd, PowerLogKWh());
+        _eventLog.Write("cycle_ended_unreachable", MachineName, new {
+            user_id = _currentUserId, username = _currentUsername,
+            started_at = _startTime.ToString("o"), ended_at = billedEnd.ToString("o"),
+            unreachable_since = _unreachableSince?.ToString("o"),
+            duration_min = Math.Round((billedEnd - _startTime).TotalMinutes, 1)
+        });
+        _logger.LogWarning("{Machine} plug unreachable for {Min:F0} min — closed cycle #{Id} for {User} at its last activity",
+            MachineName, (now - (_unreachableSince ?? now)).TotalMinutes, _activeRecordId, _currentUsername);
+        FlushPowerLog();
+        CycleReset(_currentUserId, _currentUsername, now);
+    }
+
+    /// <summary>Energy integrated from this cycle's power samples (one per poll), in kWh.</summary>
+    private double PowerLogKWh() =>
+        _powerLog is { Count: > 0 }
+            ? Math.Round(_powerLog.Sum(s => s.PowerW) * PollSeconds / 3_600_000.0, 4)
+            : 0;
 
     // ── Power log CSV ──────────────────────────────────────────────────────
     private void FlushPowerLog()
