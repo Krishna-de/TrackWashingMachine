@@ -329,6 +329,9 @@ Users access via `http://laundry.local` — no port needed.
 | Port 8080 not reachable | `sudo systemctl status trackwashingmachine` |
 | Tapo device not responding | Check IP in appsettings.json, ping device |
 | DB locked / corrupt | Restore from Google Drive backup (section 9) |
-| deploy.ps1 SSH fails | Verify key: `ssh.exe laundry@laundry.local "echo ok"` |
+| deploy.ps1 SSH fails | Verify key: `ssh.exe -v laundry@laundry.local "echo ok"` and read which line fails (rows below) |
+| SSH asks `laundry@...'s password` | The Pi doesn't have this PC's public key: re-run the copy step in section 2 from this PC, for the `laundry` user |
+| SSH says `UNPROTECTED PRIVATE KEY FILE` | Key copied from another PC with loose permissions: `icacls $HOME\.ssh\id_ed25519 /inheritance:r /grant:r "$($env:USERNAME):R"` |
+| SSH asks `Enter passphrase for key` | Key has a passphrase: `Start-Service ssh-agent` then `ssh-add $HOME\.ssh\id_ed25519` (once per login), or make a key without one (section 2) |
 | sudo asks password | Re-run section 3 (NOPASSWD sudoers) |
 | `sudo: unable to resolve host` | Run: `sudo sed -i 's/127.0.1.1.*/127.0.1.1\tlaundry/' /etc/hosts` |
