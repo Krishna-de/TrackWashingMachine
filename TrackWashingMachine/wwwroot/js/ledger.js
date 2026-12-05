@@ -68,6 +68,11 @@
     .acct-bal   { font-size:.72rem; color:#9aa0ad; }
     .acct-del   { border:0; background:transparent; color:#b0b5c0; padding:.25rem; border-radius:8px; margin-left:-.2rem; }
     .acct-del:hover { color:var(--owe,#dc2626); background:var(--owe-50,#fee2e2); }
+    .acct-rep   { border:0; background:none; padding:0; font-size:.72rem; color:var(--muted,#6b7280);
+                  text-decoration:underline; text-underline-offset:2px; }
+    .acct-rep:hover { color:var(--owe,#dc2626); }
+    .acct-flag  { display:inline-block; font-size:.68rem; font-weight:700; color:var(--warn-700,#c2410c);
+                  background:var(--warn-50,#fff7ed); border-radius:10px; padding:0 .4rem; white-space:nowrap; }
     .acct-more  { display:block; width:100%; border:0; border-top:1px solid #f1f2f6; background:#fafbfd;
                   font-size:.82rem; font-weight:600; color:var(--accent,#4f46e5); padding:.55rem; }
     .acct-period { display:flex; justify-content:space-between; flex-wrap:wrap; gap:.25rem 1rem;
@@ -200,6 +205,12 @@ const Acct = (() => {
         }
         const del = opts.admin && e.entryId
             ? `<button class="acct-del" title="Delete this entry" data-del="${e.entryId}">${ICON.trash}</button>` : '';
+        // Tenants can report a charge they think is wrong; one report per cycle at a time.
+        const report = opts.onReport && e.kind === 'charge' && e.recordId
+            ? (opts.reported?.has(e.recordId)
+                ? '<div><span class="acct-flag">Reported</span></div>'
+                : `<div><button class="acct-rep" data-rep="${e.recordId}">Report a problem</button></div>`)
+            : '';
         return `
         <div class="acct-row">
             ${ico}
@@ -210,6 +221,7 @@ const Acct = (() => {
             <div class="acct-right">
                 <div class="acct-amt ${amtCls}">${signed(e.amount)}</div>
                 <div class="acct-bal">${balWord(e.balance)}</div>
+                ${report}
             </div>
             ${del}
         </div>`;
@@ -237,6 +249,8 @@ const Acct = (() => {
      *   opts.limit      rows shown before "Show more" (default 50)
      *   opts.compact    no filters (dashboard preview)
      *   opts.title      label above the balance
+     *   opts.listOnly   just the transaction list (no balance card, no filters)
+     *   opts.onReport(recordId, entry) + opts.reported (Set of recordIds): report links on charges
      *   opts.onAction(act, arg)  'pay' | 'fix' | 'del' (entryId)
      */
     function render(el, view, opts = {}) {
@@ -248,6 +262,7 @@ const Acct = (() => {
             if (!b || !el.contains(b)) return;
             if (b.dataset.act)  opts.onAction?.(b.dataset.act);
             if (b.dataset.del)  opts.onAction?.('del', +b.dataset.del);
+            if (b.dataset.rep)  opts.onReport?.(+b.dataset.rep, view.entries.find(e => e.recordId === +b.dataset.rep));
             if (b.dataset.kind) { st.kind = b.dataset.kind; st.limit = opts.limit || 50; paint(el); }
             if (b.dataset.more) { st.limit += 50; paint(el); }
         };
@@ -259,9 +274,11 @@ const Acct = (() => {
     function paint(el) {
         const { view, opts, kind, month, limit } = el._acct;
         const all = view.entries;                       // oldest first, server running balance
-        let html = heroHtml(view, opts);
+        let html = opts.listOnly ? '' : heroHtml(view, opts);
 
-        if (!opts.compact) {
+        if (opts.listOnly) {
+            // caller provides its own heading
+        } else if (!opts.compact) {
             const months = [...new Set(all.map(e => monthOf(e.date)))].sort().reverse();
             const pill = (k, label) => `<button class="${kind === k ? 'on' : ''}" data-kind="${k}">${label}</button>`;
             html += `
