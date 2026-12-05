@@ -1,190 +1,106 @@
 @page
 @model TrackWashingMachine.Pages.ConsumptionModel
 @{
-    ViewData["Title"] = "My Consumption";
+    ViewData["Title"] = "Activity";
 }
 
-<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-    <h4 class="mb-0">Consumption</h4>
-    @if (Model.IsAdmin)
-    {
-        <div class="btn-group text-nowrap">
-            <button class="btn btn-sm @(Model.ShowAll ? "btn-primary" : "btn-outline-primary")"
-                    onclick="location.href='/Consumption?all=true'">All Users</button>
-            <button class="btn btn-sm @(!Model.ShowAll ? "btn-primary" : "btn-outline-primary")"
-                    onclick="location.href='/Consumption'">My Cycles</button>
-        </div>
-    }
-</div>
-
-<!-- Summary -->
-<div class="row g-3 mb-4">
-    <div class="col-6 @(Model.IsAdmin ? "col-md-3" : "col-md-6")">
-        <div class="card text-center py-3">
-            <div class="text-muted small">Total Cycles</div>
-            <div class="fs-3 fw-bold text-primary">@Model.Records.Count</div>
+@if (!Model.IsAdmin)
+{
+    <div class="page-head">
+        <div>
+            <h1>Activity</h1>
+            <div class="sub">Every cycle and payment, with your running balance. Something wrong with a cycle? Tap “Report a problem”.</div>
         </div>
     </div>
-    <div class="col-6 @(Model.IsAdmin ? "col-md-3" : "col-md-6")">
-        <div class="card text-center py-3">
-            <div class="text-muted small">Total Time</div>
-            <div class="fs-3 fw-bold text-info">@((int)Model.TotalHours)h @((int)((Model.TotalHours % 1) * 60))m</div>
+
+    @* Outcome of this tenant's own reports. *@
+    <div id="my-reports-card" style="display:none">
+        <div class="section-title">My reports</div>
+        <div class="panel mb-3" style="overflow:hidden"><div id="my-reports-list" class="small"></div></div>
+    </div>
+
+    <div id="statement"><div class="text-center text-muted py-4">Loading…</div></div>
+}
+else
+{
+    <div class="page-head">
+        <div>
+            <h1>Activity</h1>
+            <div class="sub">@(Model.ShowAll ? "Every cycle, all tenants (latest 200)" : "Cycles you ran yourself")</div>
+        </div>
+        <div class="acct-pills">
+            <button class="@(Model.ShowAll ? "on" : "")" onclick="location.href='/Consumption?all=true'">All tenants</button>
+            <button class="@(!Model.ShowAll ? "on" : "")" onclick="location.href='/Consumption'">Mine</button>
         </div>
     </div>
-    @if (Model.IsAdmin)
-    {
-        <div class="col-6 col-md-3">
-            <div class="card text-center py-3">
-                <div class="text-muted small">Total Energy</div>
-                <div class="fs-3 fw-bold text-success">@Model.TotalKwh.ToString("F3") kWh</div>
-            </div>
-        </div>
-        <div class="col-6 col-md-3">
-            <div class="card text-center py-3">
-                <div class="text-muted small">Est. Cost</div>
-                <div class="fs-3 fw-bold text-warning">€@((Model.TotalKwh * 0.30).ToString("F2"))</div>
-                <div class="text-muted" style="font-size:.7rem">&#64; &euro;0.30/kWh</div>
-            </div>
-        </div>
-    }
-</div>
 
-@* Outcome of this tenant's own reports. Tenants have no Telegram, so the admin's
-   decision has to reach them here. *@
-<div id="my-reports-card" class="card mb-3" style="display:none">
-    <div class="card-header"><strong>My reports</strong></div>
-    <div class="card-body p-0"><div id="my-reports-list" class="small"></div></div>
-</div>
+    <div class="panel kpis mb-3" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+        <div class="p-3"><div class="text-muted small">Cycles</div><div class="fs-4 fw-bold">@Model.Records.Count</div></div>
+        <div class="p-3"><div class="text-muted small">Total time</div><div class="fs-4 fw-bold">@((int)Model.TotalHours)h @(((int)((Model.TotalHours % 1) * 60)).ToString("00"))m</div></div>
+        <div class="p-3"><div class="text-muted small">Energy</div><div class="fs-4 fw-bold">@Model.TotalKwh.ToString("F2") kWh</div></div>
+        <div class="p-3"><div class="text-muted small">Electricity ≈ €0.30/kWh</div><div class="fs-4 fw-bold">€@((Model.TotalKwh * 0.30).ToString("F2"))</div></div>
+    </div>
 
-<div class="card">
-    @* table-responsive: with up to 9 columns this overflows on a phone, and without a
-       scroll container the trailing Actions column (Report) becomes unreachable.
-       Low-value columns are also hidden on small screens so Report stays on screen. *@
-    <div class="card-body p-0 table-responsive">
-        <table class="table table-hover mb-0 table-stack">
+    <div class="acct-list mb-3">
+        @if (!Model.Records.Any())
+        {
+            <div class="acct-empty">No cycles yet.</div>
+        }
+        @{ string? lastDay = null; }
+        @foreach (var r in Model.Records)
+        {
+            var start = r.StartTime.ToLocalTime();
+            var day   = start.ToString("ddd d MMMM yyyy");
+            var dryer = r.MachineType == "Dryer";
+            var dur   = r.Duration is { } d ? (d.TotalHours >= 1 ? $"{(int)d.TotalHours}h {d.Minutes:00}m" : $"{(int)d.TotalMinutes} min") : "running";
+            if (day != lastDay)
+            {
+                <div class="acct-day">@day</div>
+                lastDay = day;
+            }
+            <div class="acct-row">
+                <div class="acct-ico @(dryer ? "dryer" : "washer")">@(dryer ? "D" : "W")</div>
+                <div class="acct-main">
+                    <div class="acct-title">@(dryer ? "Dryer" : "Washer")@(Model.ShowAll ? " · " + r.Username : "")</div>
+                    <div class="acct-desc">
+                        @start.ToString("HH:mm")@(r.EndTime.HasValue ? "–" + r.EndTime.Value.ToLocalTime().ToString("HH:mm") : "") · @dur
+                        @if (r.EnergyUsedKWh.HasValue) { <text> · @r.EnergyUsedKWh.Value.ToString("F3") kWh</text> }
+                    </div>
+                </div>
+                <div class="acct-right">
+                    @if (r.Duration is { TotalHours: > 4 }) { <div><span class="acct-flag" title="Unusually long">over 4 h</span></div> }
+                    @if (!r.EndTime.HasValue) { <span class="badge bg-warning text-dark">Running</span> }
+                    else
+                    {
+                        <div class="text-muted small">#@r.Id</div>
+                        <button class="acct-rep" onclick="openReport(@r.Id, '@r.MachineType', '@start.ToString("dd MMM HH:mm")')">Report</button>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="section-title">Energy check: app vs plug meter</div>
+    <div class="panel mb-3" style="overflow:hidden">
+        <div class="px-3 pt-2 text-muted small">The plug only reports the current month.</div>
+        <table class="table table-hover mb-0 table-stack" id="energy-compare-table">
             <thead class="table-light">
                 <tr>
-                    @if (Model.IsAdmin) { <th class="text-muted d-none d-lg-table-cell">#</th> }
-                    @if (Model.ShowAll) { <th>User</th> }
+                    <th>Month</th>
                     <th>Machine</th>
-                    <th>Started</th>
-                    <th class="d-none d-md-table-cell">Ended</th>
-                    <th>Duration</th>
-                    @if (Model.IsAdmin) { <th class="d-none d-md-table-cell">Energy (kWh)</th> }
-                    <th class="d-none d-sm-table-cell">Status</th>
-                    <th></th>
+                    <th class="text-end">App (kWh)</th>
+                    <th class="text-end">Plug (kWh)</th>
+                    <th class="text-end">Difference</th>
+                    <th class="text-end">Cycles</th>
                 </tr>
             </thead>
-            <tbody>
-                @if (!Model.Records.Any())
-                {
-                    <tr><td colspan="9" class="text-center text-muted py-4">No records found</td></tr>
-                }
-                @foreach (var r in Model.Records)
-                {
-                    var dur      = r.Duration.HasValue
-                        ? $"{(int)r.Duration.Value.TotalMinutes}m {r.Duration.Value.Seconds:D2}s"
-                        : "—";
-                    var longCycle = r.Duration.HasValue && r.Duration.Value.TotalHours > 4;
-                    <tr>
-                        @if (Model.IsAdmin) { <td class="text-muted d-none d-lg-table-cell" style="font-size:.75rem">@r.Id</td> }
-                        @if (Model.ShowAll) { <td><span class="badge-apt px-2 py-1">@r.Username</span></td> }
-                        <td>
-                            @if (r.MachineType == "Dryer")
-                            { <span class="badge bg-warning text-dark">Dryer</span> }
-                            else
-                            { <span class="badge bg-primary">Washer</span> }
-                        </td>
-                        <td>@r.StartTime.ToLocalTime().ToString("dd MMM HH:mm")</td>
-                        <td class="d-none d-md-table-cell">@(r.EndTime.HasValue ? r.EndTime.Value.ToLocalTime().ToString("dd MMM HH:mm") : "Running")</td>
-                        <td>
-                            @dur
-                            @if (longCycle) { <span title="Cycle unusually long (&gt;4h)" style="cursor:help">&#9888;&#65039;</span> }
-                        </td>
-                        @if (Model.IsAdmin)
-                        {
-                            <td id="energy-@r.Id" class="d-none d-md-table-cell">
-                                @if (r.EnergyUsedKWh.HasValue)
-                                {
-                                    @r.EnergyUsedKWh.Value.ToString("F4")
-                                    if (r.EnergyMerged) { <span class="badge bg-info ms-1" title="Merged from device">M</span> }
-                                }
-                                else { <span class="text-muted">—</span> }
-                            </td>
-                        }
-                        <td class="d-none d-sm-table-cell">
-                            @if (r.EndTime.HasValue)
-                            { <span class="badge bg-success">Done</span> }
-                            else
-                            { <span class="badge bg-warning text-dark">Running</span> }
-                        </td>
-                        <td class="text-nowrap">
-                            @if (r.EndTime.HasValue)
-                            {
-                                if (Model.IsAdmin)
-                                {
-                                    <button class="btn btn-sm btn-outline-secondary py-0 me-1"
-                                            onclick="mergeEnergy(@r.Id, this)">
-                                        Merge Energy
-                                    </button>
-                                }
-                                <button class="btn btn-sm btn-outline-danger py-0"
-                                        onclick="openReport(@r.Id, '@r.MachineType', '@r.StartTime.ToLocalTime().ToString("dd MMM HH:mm")')">
-                                    Report
-                                </button>
-                            }
-                        </td>
-                    </tr>
-                }
+            <tbody id="energy-compare-body">
+                <tr><td colspan="6" class="text-center text-muted py-3">Loading…</td></tr>
             </tbody>
         </table>
     </div>
-</div>
-
-@if (Model.IsAdmin)
-{
-    <div class="card mt-4">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <strong>Monthly Energy: Software vs Device</strong>
-            <small class="text-muted">Device data = current month only (P110 limitation)</small>
-        </div>
-        <div class="card-body p-0">
-            <table class="table table-hover mb-0 table-stack" id="energy-compare-table">
-                <thead class="table-light">
-                    <tr>
-                        <th>Month</th>
-                        <th>Machine</th>
-                        <th class="text-end">Software (kWh)</th>
-                        <th class="text-end">Device (kWh)</th>
-                        <th class="text-end">Delta</th>
-                        <th class="text-end">Cycles</th>
-                    </tr>
-                </thead>
-                <tbody id="energy-compare-body">
-                    <tr><td colspan="6" class="text-center text-muted py-3">Loading…</td></tr>
-                </tbody>
-            </table>
-        </div>
-    </div>
 
     <script>
-    async function mergeEnergy(id, btn) {
-        btn.disabled = true;
-        btn.textContent = '…';
-        try {
-            const resp = await fetch(`/api/admin/consumption/${id}/merge-energy`, { method: 'POST' });
-            if (!resp.ok) { alert('Merge failed: ' + resp.status); btn.disabled = false; btn.textContent = 'Merge Energy'; return; }
-            const data = await resp.json();
-            const cell = document.getElementById('energy-' + id);
-            if (cell) cell.innerHTML = data.energyKWh.toFixed(4) + ' <span class="badge bg-info ms-1" title="Merged from device">M</span>';
-            btn.textContent = 'Done';
-        } catch {
-            alert('Merge failed');
-            btn.disabled = false;
-            btn.textContent = 'Merge Energy';
-        }
-    }
-
     (async () => {
         try {
             const data  = await (await fetch('/api/admin/energy-comparison')).json();
@@ -271,57 +187,77 @@
     </div>
 </div>
 
+@section Scripts {
+<script src="~/js/ledger.js" asp-append-version="true"></script>
 <script>
-let _reportModal, _reportCycleId = null;
+const IS_ADMIN = @(Model.IsAdmin ? "true" : "false");
+
+// Cycles with a report still open, so the statement shows "Reported" instead of the link.
+const reported = new Set();
 
 // Show the tenant what happened to the reports they filed.
 async function loadMyReports() {
+    if (IS_ADMIN) return;
     try {
         const reports = await (await fetch('/api/my/reports')).json();
-        if (!reports || !reports.length) return;
+        reported.clear();
+        reports.filter(r => r.status === 'open' || r.status === 'resolving').forEach(r => reported.add(r.recordId));
+        if (!reports.length) return;
 
-        const fmt = d => new Date(d).toLocaleDateString('default',
-            { day: '2-digit', month: 'short', year: 'numeric' });
-
+        const fmt = d => new Date(d).toLocaleDateString('default', { day: 'numeric', month: 'short', year: 'numeric' });
+        const chip = {
+            open:      ['Awaiting review', 'var(--warn-50)', 'var(--warn-700)'],
+            resolving: ['Under review', 'var(--accent-50)', 'var(--accent-600)'],
+            resolved:  ['Resolved', 'var(--credit-50)', 'var(--credit-700)'],
+            deleted:   ['Cycle removed', 'var(--credit-50)', 'var(--credit-700)'],
+            rejected:  ['Closed — no change', '#f1f2f6', '#4b5563']
+        };
         document.getElementById('my-reports-list').innerHTML = reports.map(r => {
             const active = r.status === 'open' || r.status === 'resolving';
-            const badge = {
-                open:      '<span class="badge bg-warning text-dark">Awaiting review</span>',
-                resolving: '<span class="badge bg-info text-dark">Under review</span>',
-                resolved:  '<span class="badge bg-success">Resolved</span>',
-                deleted:   '<span class="badge bg-success">Cycle removed</span>',
-                rejected:  '<span class="badge bg-secondary">Closed — no change</span>'
-            }[r.status] ?? `<span class="badge bg-secondary">${esc(r.status)}</span>`;
-
-            const outcome = !active && r.resolution
-                ? `<div class="mt-1"><strong>Outcome:</strong> ${esc(r.resolution)}</div>`
-                : '';
-            // startTime is null once the cycle is deleted; never render a date sentinel.
+            const [label, bg, fg] = chip[r.status] ?? [r.status, '#f1f2f6', '#4b5563'];
+            const outcome = !active && r.resolution ? `<div class="mt-1"><strong>Outcome:</strong> ${esc(r.resolution)}</div>` : '';
             const when = r.startTime ? fmt(r.startTime) : `cycle #${r.recordId} (removed)`;
             return `<div class="px-3 py-2 border-bottom">
                 <div class="d-flex justify-content-between align-items-start gap-2">
-                    <div>
-                        <strong>${esc(r.machineType || 'Cycle')}</strong>
-                        <span class="text-muted">· ${when}</span>
-                        <div class="text-muted">💬 ${esc(r.comment)}</div>
-                        ${outcome}
-                    </div>
-                    <div class="text-nowrap">${badge}</div>
+                    <div><strong>${esc(r.machineType || 'Cycle')}</strong> <span class="text-muted">· ${when}</span>
+                        <div class="text-muted">“${esc(r.comment)}”</div>${outcome}</div>
+                    <span class="text-nowrap fw-semibold" style="font-size:.75rem;border-radius:20px;padding:.15rem .55rem;background:${bg};color:${fg}">${esc(label)}</span>
                 </div>
-                <div class="text-muted" style="font-size:.75rem">
-                    Filed ${fmt(r.createdAt)}${r.resolvedAt ? ` · answered ${fmt(r.resolvedAt)}` : ''}
-                </div>
+                <div class="text-muted" style="font-size:.75rem">Filed ${fmt(r.createdAt)}${r.resolvedAt ? ` · answered ${fmt(r.resolvedAt)}` : ''}</div>
             </div>`;
         }).join('');
         document.getElementById('my-reports-card').style.display = '';
     } catch { /* non-critical panel */ }
 }
 
-function esc(s) {
-    return (s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+let statementView = null;
+async function loadStatement() {
+    if (IS_ADMIN) return;
+    const el = document.getElementById('statement');
+    try {
+        const resp = await fetch('/api/my/account');
+        if (!resp.ok) throw new Error();
+        statementView = await resp.json();
+        renderStatement();
+    } catch {
+        el.innerHTML = '<div class="text-center text-danger py-4">Could not load your activity</div>';
+    }
 }
+function renderStatement() {
+    const fmt = d => new Date(d).toLocaleString('default', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    Acct.render(document.getElementById('statement'), statementView, {
+        forTenant: true,
+        reported,
+        onReport: (id, e) => openReport(id, e?.machine ?? 'Cycle', e ? fmt(e.date) : '')
+    });
+}
+function refreshAfterReport() { if (statementView) renderStatement(); }
 
-loadMyReports();
+function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+loadMyReports().then(loadStatement);
+
+let _reportModal, _reportCycleId = null;
 
 function openReport(id, machine, started) {
     _reportCycleId = id;
@@ -358,7 +294,7 @@ async function submitReport() {
             document.getElementById('report-ok').classList.remove('d-none');
             btn.classList.add('d-none');
             document.getElementById('report-close').textContent = 'Close';
-            loadMyReports();   // surface it immediately in "My reports"
+            loadMyReports().then(refreshAfterReport);   // show it straight away
         } else {
             const data = await resp.json().catch(() => ({}));
             err.textContent = data.error ?? 'Could not send the report. Please try again.';
@@ -374,3 +310,4 @@ async function submitReport() {
     }
 }
 </script>
+}

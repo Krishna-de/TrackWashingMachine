@@ -5,13 +5,17 @@
     Layout = "_Layout";
 }
 
-<div class="row justify-content-center mt-5">
-    <div class="col-md-4">
-        <div class="card">
-            <div class="card-header text-white" style="background:var(--accent)">
-                <h5 class="mb-0">Laundry Tracker Login</h5>
+<div class="row justify-content-center mt-4 mt-sm-5">
+    <div class="col-sm-8 col-md-6 col-lg-4">
+        <div class="text-center mb-3">
+            <div style="width:56px;height:56px;border-radius:18px;background:var(--accent);color:#fff;display:inline-flex;align-items:center;justify-content:center">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="2" width="18" height="20" rx="3"/><circle cx="12" cy="13" r="5"/><circle cx="12" cy="13" r="2"/><path d="M7 6h.01M10 6h.01"/></svg>
             </div>
-            <div class="card-body p-4">
+            <h1 style="font-size:1.6rem;font-weight:800;letter-spacing:-.02em;margin:.75rem 0 .15rem">Welcome back</h1>
+            <div class="text-muted">Sign in to Laundry Tracker</div>
+        </div>
+        <div class="panel">
+            <div class="p-4">
                 <div id="error-msg" class="alert alert-danger d-none"></div>
                 <div class="mb-3">
                     <label class="form-label fw-semibold">Username</label>
@@ -21,7 +25,7 @@
                     <label class="form-label fw-semibold">Password</label>
                     <input id="password" type="password" class="form-control" autocomplete="current-password" />
                 </div>
-                <button id="btn-login" class="btn btn-primary w-100">Login</button>
+                <button id="btn-login" class="btn btn-primary w-100">Sign in</button>
             </div>
         </div>
         <p class="text-center mt-3 mb-1">
@@ -69,7 +73,7 @@ async function doLogin() {
         errEl.classList.remove('d-none');
     } finally {
         btn.disabled = false;
-        btn.textContent = 'Login';
+        btn.textContent = 'Sign in';
     }
 }
 

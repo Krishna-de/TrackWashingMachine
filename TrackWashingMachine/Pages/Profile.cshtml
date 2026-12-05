@@ -4,52 +4,58 @@
     ViewData["Title"] = "My Profile";
 }
 
-<h5 class="fw-bold mb-3">My Profile</h5>
+<style>
+    .me { display:flex; align-items:center; gap:1rem; padding:1.1rem 1.2rem; }
+    .me .av { width:56px; height:56px; border-radius:18px; background:var(--accent-50); color:var(--accent-600);
+              font-weight:800; font-size:1.2rem; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+    .me .nm { font-size:1.25rem; font-weight:800; line-height:1.15; }
+    .me .sub { color:var(--muted); font-size:.88rem; }
+    .links a { display:flex; justify-content:space-between; align-items:center; padding:.9rem 1.2rem;
+               text-decoration:none; color:var(--ink); font-weight:600; border-top:1px solid var(--line-soft); }
+    .links a:first-child { border-top:0; }
+    .links a:hover { background:#fafbfc; }
+    .links a span { color:var(--muted); font-weight:400; }
+    .links a.out { color:var(--owe); }
+</style>
 
-<!-- User info -->
-<div class="card mb-3">
-    <div class="card-header"><strong>Account</strong></div>
-    <div class="card-body">
-        <div class="row g-2">
-            <div class="col-6">
-                <div class="stat-lbl">Username</div>
-                <div class="fw-semibold">@User.Identity!.Name</div>
-            </div>
-            <div class="col-6">
-                <div class="stat-lbl">Apartment</div>
-                <div class="fw-semibold">@Model.Apartment</div>
-            </div>
-        </div>
+<div class="page-head"><div><h1>Profile</h1></div></div>
+
+<div class="panel me mb-3">
+    <div class="av">@(string.Concat((User.Identity!.Name ?? "?").Where(char.IsLetterOrDigit).Take(2)).ToUpperInvariant())</div>
+    <div>
+        <div class="nm">@User.Identity!.Name</div>
+        <div class="sub">@(string.IsNullOrWhiteSpace(Model.Apartment) ? "No apartment" : Model.Apartment)@(User.IsInRole("Admin") ? " · Admin" : "")</div>
     </div>
 </div>
 
-<!-- Change password -->
-<div class="card mb-3">
-    <div class="card-header"><strong>Change Password</strong></div>
-    <div class="card-body">
-        <div class="mb-3">
-            <label class="form-label small fw-semibold">Current Password</label>
-            <input type="password" id="cur-pw" class="form-control" placeholder="Current password" autocomplete="current-password">
-        </div>
-        <div class="mb-3">
-            <label class="form-label small fw-semibold">New Password</label>
-            <input type="password" id="new-pw" class="form-control" placeholder="At least 6 characters" autocomplete="new-password">
-        </div>
-        <div class="mb-3">
-            <label class="form-label small fw-semibold">Confirm New Password</label>
-            <input type="password" id="confirm-pw" class="form-control" placeholder="Repeat new password" autocomplete="new-password">
-        </div>
-        <button class="btn btn-primary w-100" onclick="changePassword()">Save New Password</button>
-        <div id="pw-msg" class="mt-2 small text-center"></div>
-    </div>
+<div class="panel links mb-3" style="overflow:hidden">
+    @if (!User.IsInRole("Admin"))
+    {
+        <a href="/Consumption">My activity &amp; statement <span>›</span></a>
+    }
+    <a href="/Help">How to use the app <span>›</span></a>
+    <a href="/Logout" class="out">Log out <span>›</span></a>
 </div>
 
-<!-- Account statement — the same bank-style view as the dashboard -->
-<h6 class="fw-bold mb-2 mt-4">My account</h6>
-<div id="my-account"><div class="text-center text-muted py-3">Loading…</div></div>
+<div class="section-title">Change password</div>
+<div class="panel p-3 mb-3">
+    <div class="mb-3">
+        <label class="form-label small fw-semibold">Current password</label>
+        <input type="password" id="cur-pw" class="form-control" placeholder="Current password" autocomplete="current-password">
+    </div>
+    <div class="mb-3">
+        <label class="form-label small fw-semibold">New password</label>
+        <input type="password" id="new-pw" class="form-control" placeholder="At least 6 characters" autocomplete="new-password">
+    </div>
+    <div class="mb-3">
+        <label class="form-label small fw-semibold">Confirm new password</label>
+        <input type="password" id="confirm-pw" class="form-control" placeholder="Repeat new password" autocomplete="new-password">
+    </div>
+    <button class="btn btn-primary w-100" onclick="changePassword()">Save new password</button>
+    <div id="pw-msg" class="mt-2 small text-center"></div>
+</div>
 
 @section Scripts {
-<script src="~/js/ledger.js" asp-append-version="true"></script>
 <script>
 async function changePassword() {
     const cur     = document.getElementById('cur-pw').value;
@@ -96,17 +102,5 @@ async function changePassword() {
     }
 }
 
-async function loadAccount() {
-    const el = document.getElementById('my-account');
-    try {
-        const resp = await fetch('/api/my/account');
-        if (!resp.ok) throw new Error();
-        Acct.render(el, await resp.json(), { forTenant: true });
-    } catch {
-        el.innerHTML = '<div class="text-center text-danger py-3">Could not load your account</div>';
-    }
-}
-
-loadAccount();
 </script>
 }

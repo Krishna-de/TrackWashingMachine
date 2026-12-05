@@ -4,9 +4,12 @@
     ViewData["Title"] = "User Management";
 }
 
-<div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
-    <h4 class="mb-0">User Management</h4>
-    <button class="btn btn-primary btn-sm" onclick="openCreate()">+ New User</button>
+<div class="page-head">
+    <div>
+        <h1>Users</h1>
+        <div class="sub">Tenants and admins. Open “Account” to see a tenant's balance and record payments.</div>
+    </div>
+    <button class="btn btn-primary" onclick="openCreate()">+ New user</button>
 </div>
 
 <!-- Users: table on desktop, cards on mobile.
