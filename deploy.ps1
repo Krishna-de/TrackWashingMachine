@@ -5,7 +5,10 @@ param(
     [string]$DeployPath  = "/opt/trackwashingmachine",
     [string]$ArchivePath = "/opt/trackwashingmachine_archive",
     [string]$ServiceName = "trackwashingmachine",
-    [string]$PublishDir  = "$PSScriptRoot\publish"
+    [string]$PublishDir  = "$PSScriptRoot\publish",
+    # SSH key for the Pi. SSH only tries standard key names on its own, so the key is
+    # passed explicitly. If this default file doesn't exist, SSH's own defaults are used.
+    [string]$KeyFile     = "$env:USERPROFILE\.ssh\id_ed25519_laundry"
 )
 
 $ErrorActionPreference = "Stop"
@@ -14,10 +17,25 @@ $target = "${PiUser}@${PiHost}"
 $leaf   = Split-Path $PublishDir -Leaf
 $tmpDir = "/tmp/tw_deploy_$date"
 
+# Every ssh/scp call logs in with the SSH key (or ssh-agent) and never asks for a password.
+# Without this, a key that isn't accepted made the script ask for the Pi password on each of
+# its ~15 connections; now it stops at the first check with a message saying what to fix.
+$sshOpts = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10')
+if (Test-Path $KeyFile) {
+    # IdentitiesOnly: offer this key only, not every key ssh-agent happens to hold.
+    $sshOpts += @('-i', $KeyFile, '-o', 'IdentitiesOnly=yes')
+    $keyLabel = $KeyFile
+} elseif ($PSBoundParameters.ContainsKey('KeyFile')) {
+    Write-Host "ERROR: SSH key not found: $KeyFile" -ForegroundColor Red
+    exit 1
+} else {
+    $keyLabel = "SSH defaults (no $KeyFile)"
+}
+
 function Invoke-SSH {
     param([string]$Command, [switch]$NoThrow)
     Write-Host "  pi> $Command" -ForegroundColor DarkGray
-    & ssh.exe $target $Command
+    & ssh.exe @sshOpts $target $Command
     if (-not $NoThrow -and $LASTEXITCODE -ne 0) {
         throw "SSH failed (exit $LASTEXITCODE): $Command"
     }
@@ -32,6 +50,7 @@ Write-Host " Deploy  : $DeployPath"
 Write-Host " Archive : $ArchivePath/$date"
 Write-Host " Source  : $PublishDir"
 Write-Host " Service : $ServiceName"
+Write-Host " SSH key : $keyLabel"
 Write-Host ""
 
 # [0/5] Build
@@ -44,10 +63,17 @@ if (-not (Test-Path $PublishDir)) {
     exit 1
 }
 
-Write-Host "Testing SSH..." -ForegroundColor DarkGray
-& ssh.exe -o ConnectTimeout=5 $target "echo SSH_OK"
+Write-Host "Testing SSH key login..." -ForegroundColor DarkGray
+& ssh.exe @sshOpts $target "echo SSH_OK"
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "ERROR: Cannot reach $target" -ForegroundColor Red
+    Write-Host ""
+    Write-Host "ERROR: Cannot log in to $target with an SSH key (this script never types passwords)." -ForegroundColor Red
+    Write-Host "  Run this to see which step fails, then see SETUP.md section 2:" -ForegroundColor Yellow
+    $keyArg = if (Test-Path $KeyFile) { "-i `"$KeyFile`" " } else { "" }
+    Write-Host "    ssh.exe -v $keyArg$target `"echo ok`""
+    Write-Host "  'Permission denied (publickey,password)' -> the Pi does not have this PC's public key"
+    Write-Host "  'UNPROTECTED PRIVATE KEY FILE'           -> fix the key file's Windows permissions"
+    Write-Host "  'Enter passphrase for key'               -> start ssh-agent and run ssh-add once"
     exit 1
 }
 
@@ -75,14 +101,14 @@ Invoke-SSH "sudo systemctl stop $ServiceName && echo stopped"
 Write-Host ""
 Write-Host "[4/5] Uploading..." -ForegroundColor Yellow
 Invoke-SSH "sudo mkdir -p $tmpDir && sudo chown ${PiUser}:${PiUser} $tmpDir"
-& scp.exe -C -r "$PublishDir" "${target}:${tmpDir}/"
+& scp.exe @sshOpts -C -r "$PublishDir" "${target}:${tmpDir}/"
 if ($LASTEXITCODE -ne 0) { throw "SCP failed" }
 
 # rsync on Pi: only overwrite files that differ (checksum-based)
 Write-Host "  Syncing changed files only..." -ForegroundColor DarkGray
-$changed = @(& ssh.exe $target "sudo rsync -rl --checksum --out-format='%n' $tmpDir/$leaf/. $DeployPath/")
+$changed = @(& ssh.exe @sshOpts $target "sudo rsync -rl --checksum --out-format='%n' $tmpDir/$leaf/. $DeployPath/")
 if ($LASTEXITCODE -ne 0) { throw "rsync failed on Pi (is rsync installed?)" }
-& ssh.exe $target "sudo rm -rf $tmpDir" | Out-Null
+& ssh.exe @sshOpts $target "sudo rm -rf $tmpDir" | Out-Null
 
 if ($changed.Count -eq 0) {
     Write-Host "  No files changed - already up to date." -ForegroundColor DarkGray
@@ -110,8 +136,8 @@ Start-Sleep -Seconds 8
 # genuinely up and serving before declaring success -- otherwise a broken deploy looks green.
 Write-Host ""
 Write-Host "Verifying..." -ForegroundColor Yellow
-$state = (& ssh.exe $target "systemctl is-active $ServiceName").Trim()
-$code  = (& ssh.exe $target "curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1/").Trim()
+$state = (& ssh.exe @sshOpts $target "systemctl is-active $ServiceName").Trim()
+$code  = (& ssh.exe @sshOpts $target "curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1/").Trim()
 
 $healthy = ($state -eq 'active') -and ($code -match '^(2|3)\d\d$')
 if ($healthy) {
