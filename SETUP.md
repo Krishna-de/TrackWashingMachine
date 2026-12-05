@@ -51,6 +51,10 @@ Copy public key to Pi (enter Pi password this one time):
 Get-Content C:\Users\<you>\.ssh\id_ed25519.pub | ssh.exe laundry@<PI_IP> "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && chmod 700 ~/.ssh"
 ```
 
+`deploy.ps1` uses `C:\Users\<you>\.ssh\id_ed25519_laundry` if that file exists (or any key you
+pass with `-KeyFile`), and otherwise SSH's default key names such as `id_ed25519`. A key with any
+other name is never tried automatically.
+
 ---
 
 ## 3. One-Time Pi Setup — Passwordless Sudo

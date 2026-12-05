@@ -5,7 +5,10 @@ param(
     [string]$DeployPath  = "/opt/trackwashingmachine",
     [string]$ArchivePath = "/opt/trackwashingmachine_archive",
     [string]$ServiceName = "trackwashingmachine",
-    [string]$PublishDir  = "$PSScriptRoot\publish"
+    [string]$PublishDir  = "$PSScriptRoot\publish",
+    # SSH key for the Pi. SSH only tries standard key names on its own, so the key is
+    # passed explicitly. If this default file doesn't exist, SSH's own defaults are used.
+    [string]$KeyFile     = "$env:USERPROFILE\.ssh\id_ed25519_laundry"
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,6 +21,16 @@ $tmpDir = "/tmp/tw_deploy_$date"
 # Without this, a key that isn't accepted made the script ask for the Pi password on each of
 # its ~15 connections; now it stops at the first check with a message saying what to fix.
 $sshOpts = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10')
+if (Test-Path $KeyFile) {
+    # IdentitiesOnly: offer this key only, not every key ssh-agent happens to hold.
+    $sshOpts += @('-i', $KeyFile, '-o', 'IdentitiesOnly=yes')
+    $keyLabel = $KeyFile
+} elseif ($PSBoundParameters.ContainsKey('KeyFile')) {
+    Write-Host "ERROR: SSH key not found: $KeyFile" -ForegroundColor Red
+    exit 1
+} else {
+    $keyLabel = "SSH defaults (no $KeyFile)"
+}
 
 function Invoke-SSH {
     param([string]$Command, [switch]$NoThrow)
@@ -37,6 +50,7 @@ Write-Host " Deploy  : $DeployPath"
 Write-Host " Archive : $ArchivePath/$date"
 Write-Host " Source  : $PublishDir"
 Write-Host " Service : $ServiceName"
+Write-Host " SSH key : $keyLabel"
 Write-Host ""
 
 # [0/5] Build
@@ -55,7 +69,8 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host ""
     Write-Host "ERROR: Cannot log in to $target with an SSH key (this script never types passwords)." -ForegroundColor Red
     Write-Host "  Run this to see which step fails, then see SETUP.md section 2:" -ForegroundColor Yellow
-    Write-Host "    ssh.exe -v $target `"echo ok`""
+    $keyArg = if (Test-Path $KeyFile) { "-i `"$KeyFile`" " } else { "" }
+    Write-Host "    ssh.exe -v $keyArg$target `"echo ok`""
     Write-Host "  'Permission denied (publickey,password)' -> the Pi does not have this PC's public key"
     Write-Host "  'UNPROTECTED PRIVATE KEY FILE'           -> fix the key file's Windows permissions"
     Write-Host "  'Enter passphrase for key'               -> start ssh-agent and run ssh-add once"
