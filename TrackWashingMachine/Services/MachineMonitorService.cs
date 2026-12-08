@@ -80,6 +80,14 @@ public class MachineMonitorService : BackgroundService
     private int    _deepOffCounter;    // seconds spent below _deepOffWatts
     private bool   _legacyBilling;     // true = bill to cool-down expiry (pre-2026-09-26)
     private int    _coolDownGuardSeconds;
+    private int    _antiCreaseBurstSeconds;
+
+    // ── Anti-crease ───────────────────────────────────────────────────────
+    private int    _antiCreaseBurstsToEnd;
+    private int    _aboveEndPolls;     // consecutive polls at or above the end threshold
+    /// <summary>Short bursts seen since the last real work. Enough of them in a row is the
+    /// dryer's anti-crease state: the program is done.</summary>
+    private int    _antiCreaseBursts;
     private const    int    PollSeconds        = 5;
     private const    int    PollMs             = PollSeconds * 1_000;
     private const    int    MaxCycleHours      = 4;      // stuck-cycle guard
@@ -108,7 +116,9 @@ public class MachineMonitorService : BackgroundService
         DeepOffWatts         = _deepOffWatts,
         DeepOffSeconds       = _deepOffSeconds,
         Algorithm            = _legacyBilling ? "legacy" : "v2",
-        CoolDownGuardSeconds = _coolDownGuardSeconds
+        CoolDownGuardSeconds = _coolDownGuardSeconds,
+        AntiCreaseBurstSeconds = _antiCreaseBurstSeconds,
+        AntiCreaseBurstsToEnd  = _antiCreaseBurstsToEnd
     };
 
     /// <summary>
@@ -127,6 +137,8 @@ public class MachineMonitorService : BackgroundService
         _deepOffSeconds       = t.DeepOffSeconds;
         _legacyBilling        = t.IsLegacy;
         _coolDownGuardSeconds = t.CoolDownGuardSeconds;
+        _antiCreaseBurstSeconds = t.AntiCreaseBurstSeconds;
+        _antiCreaseBurstsToEnd  = Math.Max(1, t.AntiCreaseBurstsToEnd);
         _logger.LogInformation(
             "{Machine} retuned [{Alg}]: start>{Start}W x{N} polls, end<{End}W for {Delay}s, deep-off<{DW}W for {DS}s, idle<{Idle}W for {IdleSec}s",
             MachineName, _legacyBilling ? "legacy" : "v2", _startThresholdW, _startDebounceSamples,
@@ -155,6 +167,8 @@ public class MachineMonitorService : BackgroundService
         _deepOffWatts         = config.GetValue($"{configSection}:DeepOffWatts",   d.DeepOffWatts);
         _deepOffSeconds       = config.GetValue($"{configSection}:DeepOffSeconds", d.DeepOffSeconds);
         _coolDownGuardSeconds = config.GetValue($"{configSection}:CoolDownGuardSeconds", d.CoolDownGuardSeconds);
+        _antiCreaseBurstSeconds = config.GetValue($"{configSection}:AntiCreaseBurstSeconds", d.AntiCreaseBurstSeconds);
+        _antiCreaseBurstsToEnd  = Math.Max(1, config.GetValue($"{configSection}:AntiCreaseBurstsToEnd", d.AntiCreaseBurstsToEnd));
         _logger.LogInformation("{Machine} thresholds: start>{Start}W  end<{End}W for {Delay}s",
             machineName, _startThresholdW, _endThresholdW, _endDelaySeconds);
     }
@@ -181,6 +195,8 @@ public class MachineMonitorService : BackgroundService
             t.DeepOffWatts         = D("DeepOffWatts",         t.DeepOffWatts);
             t.DeepOffSeconds       = I("DeepOffSeconds",       t.DeepOffSeconds);
             t.CoolDownGuardSeconds = I("CoolDownGuardSeconds", t.CoolDownGuardSeconds);
+            t.AntiCreaseBurstSeconds = I("AntiCreaseBurstSeconds", t.AntiCreaseBurstSeconds);
+            t.AntiCreaseBurstsToEnd  = I("AntiCreaseBurstsToEnd",  t.AntiCreaseBurstsToEnd);
             if (all.TryGetValue(p + "Algorithm", out var alg)) t.Algorithm = alg;
             ApplyTuning(t);
         }
@@ -447,12 +463,28 @@ public class MachineMonitorService : BackgroundService
         {
             if (power < _endThresholdW)
             {
+                // A run that ended within the burst length was an anti-crease tumble.
+                if (_antiCreaseBurstSeconds > 0 && _aboveEndPolls > 0
+                    && _aboveEndPolls * PollSeconds <= _antiCreaseBurstSeconds)
+                    _antiCreaseBursts++;
+                _aboveEndPolls    = 0;
                 _lowPowerSeconds += PollSeconds;
             }
             else
             {
-                _lowPowerSeconds = 0;
-                _lastActiveAt    = now;   // machine is still doing work
+                _aboveEndPolls++;
+                // An anti-crease burst lasts one or two polls; real work (drying, the
+                // cool-down tumble, a wash) runs for minutes. Until a run outlasts a burst
+                // it neither resets the end timer nor counts towards it, so bursts every
+                // 1-2 min no longer hold a finished cycle open for hours.
+                var isWork = _antiCreaseBurstSeconds <= 0
+                          || _aboveEndPolls * PollSeconds > _antiCreaseBurstSeconds;
+                if (isWork)
+                {
+                    _lowPowerSeconds  = 0;
+                    _antiCreaseBursts = 0;
+                    _lastActiveAt     = now;   // machine is still doing work
+                }
             }
 
             // Deep-off fast path. A machine pausing mid-cycle still holds a few watts
@@ -469,6 +501,11 @@ public class MachineMonitorService : BackgroundService
 
         var endedNormally = _lowPowerSeconds >= _endDelaySeconds;
         var endedDeepOff  = _deepOffSeconds > 0 && _deepOffCounter >= _deepOffSeconds;
+        // Anti-crease: resting below the end threshold with short tumbles after the
+        // cool-down means the program has finished. End the cycle and cut the plug (still
+        // no sooner than the cool-down guard allows) instead of letting it tumble for hours.
+        var endedAntiCrease = _cycleRunning && _antiCreaseBurstSeconds > 0
+                           && _antiCreaseBursts >= _antiCreaseBurstsToEnd;
 
         // Cool-down guard: a dryer tumbles the drum in bursts to cool it, so the gaps
         // between bursts must not be read as "finished" and have the supply cut. Hold the
@@ -477,14 +514,14 @@ public class MachineMonitorService : BackgroundService
         var guardHeld = _coolDownGuardSeconds > 0
                      && (now - _lastActiveAt).TotalSeconds < _coolDownGuardSeconds;
 
-        if (guardHeld && (endedNormally || endedDeepOff))
+        if (guardHeld && (endedNormally || endedDeepOff || endedAntiCrease))
         {
             if (_lowPowerSeconds % 60 == 0)
                 _logger.LogDebug("{Machine} end deferred — cool-down guard ({Sec:F0}s of {Guard}s since activity)",
                     MachineName, (now - _lastActiveAt).TotalSeconds, _coolDownGuardSeconds);
         }
 
-        if (_cycleRunning && !guardHeld && (endedNormally || endedDeepOff))
+        if (_cycleRunning && !guardHeld && (endedNormally || endedDeepOff || endedAntiCrease))
         {
             double usedKWh = 0;
             if (_startEnergy.HasValue)
@@ -514,7 +551,8 @@ public class MachineMonitorService : BackgroundService
                 user_id = _currentUserId, username = _currentUsername,
                 started_at = _startTime.ToString("o"), ended_at = billedEnd.ToString("o"),
                 detected_at = now.ToString("o"),
-                ended_by = endedDeepOff ? "deep_off" : "end_delay",
+                ended_by = endedAntiCrease ? "anti_crease" : endedDeepOff ? "deep_off" : "end_delay",
+                anti_crease_bursts = _antiCreaseBursts,
                 cooldown_sec = Math.Round((now - billedEnd).TotalSeconds, 0),
                 duration_min = durationMin, energy_kwh = Math.Round(usedKWh, 4),
                 amount_due = CalculateCharge(durationMin),
@@ -655,6 +693,8 @@ public class MachineMonitorService : BackgroundService
     {
         _cycleRunning    = false;
         _lowPowerSeconds = 0;
+        _aboveEndPolls   = 0;
+        _antiCreaseBursts = 0;
         _plugOffCount    = 0;
         _activeRecordId  = 0;
         _startEnergy     = null;

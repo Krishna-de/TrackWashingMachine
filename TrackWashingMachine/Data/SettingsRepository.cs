@@ -85,6 +85,21 @@ public sealed class MachineTuning
     public int CoolDownGuardSeconds { get; set; }
 
     /// <summary>
+    /// Anti-crease: after its program a dryer rests at a few watts and tumbles the drum for
+    /// 5-10 s every 1-2.5 min, for up to about two hours. A run of polls above the end
+    /// threshold that lasts this long or less is such a burst, not real work: it neither
+    /// keeps the cycle open nor extends the bill. 0 disables anti-crease handling.
+    /// </summary>
+    public int AntiCreaseBurstSeconds { get; set; }
+
+    /// <summary>
+    /// This many bursts in a row after the last real work is the anti-crease state: the
+    /// cycle ends (billed to that last work) and the plug is switched off, once the
+    /// cool-down guard has passed.
+    /// </summary>
+    public int AntiCreaseBurstsToEnd { get; set; } = 2;
+
+    /// <summary>
     /// "v2" (default) or "legacy". Selects how the billable end of a cycle is decided:
     /// v2 bills to the last poll that drew real power; legacy bills to the moment the
     /// end delay expired, which includes the cool-down. Kept switchable so the two can be
@@ -102,6 +117,7 @@ public sealed class MachineTuning
         StartDebounceSamples = 1,   // no debounce
         DeepOffWatts = 0, DeepOffSeconds = 0,   // no fast path
         CoolDownGuardSeconds = 0,
+        AntiCreaseBurstSeconds = 0, AntiCreaseBurstsToEnd = 2,
         Algorithm = "legacy"
     };
 
@@ -116,13 +132,18 @@ public sealed class MachineTuning
             StartThresholdW = 15, EndThresholdW = 8, EndDelaySeconds = 420,
             IdleWatts = 8, IdleShutoffSeconds = 600, StartDebounceSamples = 3,
             DeepOffWatts = 2, DeepOffSeconds = 180,
-            CoolDownGuardSeconds = 300   // dryer: never cut power within 5 min of activity
+            CoolDownGuardSeconds = 300,  // dryer: never cut power within 5 min of activity
+            // Nov 2026 traces: anti-crease bursts last 1-2 polls (5-10 s); drying and the
+            // cool-down tumble run for minutes without a break.
+            AntiCreaseBurstSeconds = 10, AntiCreaseBurstsToEnd = 2
         }
         : new MachineTuning
         {
             StartThresholdW = 15, EndThresholdW = 6, EndDelaySeconds = 720,
             IdleWatts = 6, IdleShutoffSeconds = 600, StartDebounceSamples = 3,
             DeepOffWatts = 2, DeepOffSeconds = 300,
-            CoolDownGuardSeconds = 0     // washer does not cool-down tumble
+            CoolDownGuardSeconds = 0,    // washer does not cool-down tumble
+            AntiCreaseBurstSeconds = 0,  // washer logs show no anti-crease phase
+            AntiCreaseBurstsToEnd = 2
         };
 }

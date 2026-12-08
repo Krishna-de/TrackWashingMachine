@@ -582,6 +582,8 @@ app.MapPost("/api/admin/tuning", async (
     if (req.DeepOffWatts         is { } g) t.DeepOffWatts         = g;
     if (req.DeepOffSeconds       is { } h) t.DeepOffSeconds       = h;
     if (req.CoolDownGuardSeconds is { } i) t.CoolDownGuardSeconds = i;
+    if (req.AntiCreaseBurstSeconds is { } j) t.AntiCreaseBurstSeconds = j;
+    if (req.AntiCreaseBurstsToEnd  is { } k) t.AntiCreaseBurstsToEnd  = k;
 
     // Guard rails: an end threshold at or above the start threshold would make a cycle
     // end the instant it begins, and a zero delay would split every soak phase.
@@ -602,6 +604,11 @@ app.MapPost("/api/admin/tuning", async (
         return Results.BadRequest(new { error = "Deep-off delay must be 0 (disabled) or 60-3600 seconds" });
     if (t.CoolDownGuardSeconds < 0 || t.CoolDownGuardSeconds > 3600)
         return Results.BadRequest(new { error = "Cool-down guard must be 0-3600 seconds" });
+    // Above a minute it would start to ignore genuine short phases of a wash or dry.
+    if (t.AntiCreaseBurstSeconds < 0 || t.AntiCreaseBurstSeconds > 60)
+        return Results.BadRequest(new { error = "Anti-crease burst must be 0-60 seconds" });
+    if (t.AntiCreaseBurstsToEnd < 1 || t.AntiCreaseBurstsToEnd > 20)
+        return Results.BadRequest(new { error = "Anti-crease bursts to end must be 1-20" });
 
     var p = $"machine:{monitor.MachineName}:";
     await settings.SetManyAsync(new Dictionary<string, string>
@@ -615,6 +622,8 @@ app.MapPost("/api/admin/tuning", async (
         [p + "DeepOffWatts"]         = t.DeepOffWatts.ToString(CultureInfo.InvariantCulture),
         [p + "DeepOffSeconds"]       = t.DeepOffSeconds.ToString(CultureInfo.InvariantCulture),
         [p + "CoolDownGuardSeconds"] = t.CoolDownGuardSeconds.ToString(CultureInfo.InvariantCulture),
+        [p + "AntiCreaseBurstSeconds"] = t.AntiCreaseBurstSeconds.ToString(CultureInfo.InvariantCulture),
+        [p + "AntiCreaseBurstsToEnd"]  = t.AntiCreaseBurstsToEnd.ToString(CultureInfo.InvariantCulture),
         [p + "Algorithm"]            = t.IsLegacy ? "legacy" : "v2"
     });
 
@@ -973,4 +982,5 @@ record ResolveReportRequest(string? Action, int? Minutes);
 record TuningRequest(string? Machine, double? StartThresholdW, double? EndThresholdW,
                      int? EndDelaySeconds, double? IdleWatts, int? IdleShutoffSeconds,
                      int? StartDebounceSamples, double? DeepOffWatts, int? DeepOffSeconds,
-                     int? CoolDownGuardSeconds, string? Algorithm, string? Preset);
+                     int? CoolDownGuardSeconds, int? AntiCreaseBurstSeconds, int? AntiCreaseBurstsToEnd,
+                     string? Algorithm, string? Preset);
