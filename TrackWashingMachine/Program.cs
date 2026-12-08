@@ -583,6 +583,9 @@ app.MapPost("/api/admin/tuning", async (
     if (req.DeepOffSeconds       is { } h) t.DeepOffSeconds       = h;
     if (req.CoolDownGuardSeconds is { } i) t.CoolDownGuardSeconds = i;
     if (req.AntiCreaseBurstSeconds is { } j) t.AntiCreaseBurstSeconds = j;
+    if (req.AntiCreaseOffWatts     is { } k) t.AntiCreaseOffWatts     = k;
+    if (req.AntiCreaseQuietSeconds is { } l) t.AntiCreaseQuietSeconds = l;
+    if (req.AntiCreaseMaxHoldMinutes is { } m) t.AntiCreaseMaxHoldMinutes = m;
 
     // Guard rails: an end threshold at or above the start threshold would make a cycle
     // end the instant it begins, and a zero delay would split every soak phase.
@@ -606,6 +609,13 @@ app.MapPost("/api/admin/tuning", async (
     // Above a minute it would start to ignore genuine short phases of a wash or dry.
     if (t.AntiCreaseBurstSeconds < 0 || t.AntiCreaseBurstSeconds > 60)
         return Results.BadRequest(new { error = "Anti-crease burst must be 0-60 seconds" });
+    if (t.AntiCreaseOffWatts <= 0 || t.AntiCreaseOffWatts > 100)
+        return Results.BadRequest(new { error = "Anti-crease off watts must be above 0 and at most 100 W" });
+    // Long enough to ride out a few dropped or zero reads (seen up to 20 s).
+    if (t.AntiCreaseQuietSeconds < 30 || t.AntiCreaseQuietSeconds > 3600)
+        return Results.BadRequest(new { error = "Anti-crease off delay must be 30-3600 seconds" });
+    if (t.AntiCreaseMaxHoldMinutes < 0 || t.AntiCreaseMaxHoldMinutes > 480)
+        return Results.BadRequest(new { error = "Anti-crease max hold must be 0 (no cap) to 480 minutes" });
 
     var p = $"machine:{monitor.MachineName}:";
     await settings.SetManyAsync(new Dictionary<string, string>
@@ -620,6 +630,9 @@ app.MapPost("/api/admin/tuning", async (
         [p + "DeepOffSeconds"]       = t.DeepOffSeconds.ToString(CultureInfo.InvariantCulture),
         [p + "CoolDownGuardSeconds"] = t.CoolDownGuardSeconds.ToString(CultureInfo.InvariantCulture),
         [p + "AntiCreaseBurstSeconds"] = t.AntiCreaseBurstSeconds.ToString(CultureInfo.InvariantCulture),
+        [p + "AntiCreaseOffWatts"]     = t.AntiCreaseOffWatts.ToString(CultureInfo.InvariantCulture),
+        [p + "AntiCreaseQuietSeconds"] = t.AntiCreaseQuietSeconds.ToString(CultureInfo.InvariantCulture),
+        [p + "AntiCreaseMaxHoldMinutes"] = t.AntiCreaseMaxHoldMinutes.ToString(CultureInfo.InvariantCulture),
         [p + "Algorithm"]            = t.IsLegacy ? "legacy" : "v2"
     });
 
@@ -979,4 +992,5 @@ record TuningRequest(string? Machine, double? StartThresholdW, double? EndThresh
                      int? EndDelaySeconds, double? IdleWatts, int? IdleShutoffSeconds,
                      int? StartDebounceSamples, double? DeepOffWatts, int? DeepOffSeconds,
                      int? CoolDownGuardSeconds, int? AntiCreaseBurstSeconds,
+                     double? AntiCreaseOffWatts, int? AntiCreaseQuietSeconds, int? AntiCreaseMaxHoldMinutes,
                      string? Algorithm, string? Preset);

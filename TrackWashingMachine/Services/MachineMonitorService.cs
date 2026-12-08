@@ -91,11 +91,9 @@ public class MachineMonitorService : BackgroundService
     private bool     _antiCreaseHold;
     private DateTime _antiCreaseHoldSince;
     private int      _antiCreaseStandbySeconds;   // seconds below deep-off watts during the hold
-    /// <summary>No burst for this long means anti-crease has finished. Bursts seen in
-    /// Nov 2026 came at most 284 s apart.</summary>
-    private const int AntiCreaseQuietSeconds = 600;
-    /// <summary>Safety cap on the hold; the longest anti-crease seen ran 119 min.</summary>
-    private static readonly TimeSpan AntiCreaseMaxHold = TimeSpan.FromHours(3);
+    private double   _antiCreaseOffWatts;
+    private int      _antiCreaseQuietSeconds;
+    private int      _antiCreaseMaxHoldMinutes;
     public  bool     AntiCreaseHold => _antiCreaseHold;
     private const    int    PollSeconds        = 5;
     private const    int    PollMs             = PollSeconds * 1_000;
@@ -126,7 +124,10 @@ public class MachineMonitorService : BackgroundService
         DeepOffSeconds       = _deepOffSeconds,
         Algorithm            = _legacyBilling ? "legacy" : "v2",
         CoolDownGuardSeconds = _coolDownGuardSeconds,
-        AntiCreaseBurstSeconds = _antiCreaseBurstSeconds
+        AntiCreaseBurstSeconds = _antiCreaseBurstSeconds,
+        AntiCreaseOffWatts     = _antiCreaseOffWatts,
+        AntiCreaseQuietSeconds = _antiCreaseQuietSeconds,
+        AntiCreaseMaxHoldMinutes = _antiCreaseMaxHoldMinutes
     };
 
     /// <summary>
@@ -146,6 +147,9 @@ public class MachineMonitorService : BackgroundService
         _legacyBilling        = t.IsLegacy;
         _coolDownGuardSeconds = t.CoolDownGuardSeconds;
         _antiCreaseBurstSeconds = t.AntiCreaseBurstSeconds;
+        _antiCreaseOffWatts     = t.AntiCreaseOffWatts;
+        _antiCreaseQuietSeconds = t.AntiCreaseQuietSeconds;
+        _antiCreaseMaxHoldMinutes = t.AntiCreaseMaxHoldMinutes;
         _logger.LogInformation(
             "{Machine} retuned [{Alg}]: start>{Start}W x{N} polls, end<{End}W for {Delay}s, deep-off<{DW}W for {DS}s, idle<{Idle}W for {IdleSec}s",
             MachineName, _legacyBilling ? "legacy" : "v2", _startThresholdW, _startDebounceSamples,
@@ -175,6 +179,9 @@ public class MachineMonitorService : BackgroundService
         _deepOffSeconds       = config.GetValue($"{configSection}:DeepOffSeconds", d.DeepOffSeconds);
         _coolDownGuardSeconds = config.GetValue($"{configSection}:CoolDownGuardSeconds", d.CoolDownGuardSeconds);
         _antiCreaseBurstSeconds = config.GetValue($"{configSection}:AntiCreaseBurstSeconds", d.AntiCreaseBurstSeconds);
+        _antiCreaseOffWatts     = config.GetValue($"{configSection}:AntiCreaseOffWatts",     d.AntiCreaseOffWatts);
+        _antiCreaseQuietSeconds = config.GetValue($"{configSection}:AntiCreaseQuietSeconds", d.AntiCreaseQuietSeconds);
+        _antiCreaseMaxHoldMinutes = config.GetValue($"{configSection}:AntiCreaseMaxHoldMinutes", d.AntiCreaseMaxHoldMinutes);
         _logger.LogInformation("{Machine} thresholds: start>{Start}W  end<{End}W for {Delay}s",
             machineName, _startThresholdW, _endThresholdW, _endDelaySeconds);
     }
@@ -202,6 +209,9 @@ public class MachineMonitorService : BackgroundService
             t.DeepOffSeconds       = I("DeepOffSeconds",       t.DeepOffSeconds);
             t.CoolDownGuardSeconds = I("CoolDownGuardSeconds", t.CoolDownGuardSeconds);
             t.AntiCreaseBurstSeconds = I("AntiCreaseBurstSeconds", t.AntiCreaseBurstSeconds);
+            t.AntiCreaseOffWatts     = D("AntiCreaseOffWatts",     t.AntiCreaseOffWatts);
+            t.AntiCreaseQuietSeconds = I("AntiCreaseQuietSeconds", t.AntiCreaseQuietSeconds);
+            t.AntiCreaseMaxHoldMinutes = I("AntiCreaseMaxHoldMinutes", t.AntiCreaseMaxHoldMinutes);
             if (all.TryGetValue(p + "Algorithm", out var alg)) t.Algorithm = alg;
             ApplyTuning(t);
         }
@@ -580,8 +590,9 @@ public class MachineMonitorService : BackgroundService
 
     /// <summary>
     /// Runs while a finished cycle's dryer is still in anti-crease. The plug is switched off
-    /// only once anti-crease is clearly over: no burst for <see cref="AntiCreaseQuietSeconds"/>,
-    /// or the dryer has dropped to standby (door opened, laundry out). A new claim or the
+    /// only once anti-crease is clearly over: power has stayed below the anti-crease off
+    /// watts (between standby and the anti-crease rest level) for the off delay, or the
+    /// dryer has dropped below deep-off watts (door opened, laundry out). A new claim or the
     /// plug going off ends the hold without touching the plug.
     /// </summary>
     private async Task TickAntiCreaseHoldAsync(DateTime now, double power)
@@ -592,12 +603,13 @@ public class MachineMonitorService : BackgroundService
         else if (!PlugOn)                         { reason = "plug_off"; switchOff = false; }
         else
         {
-            if (power >= _endThresholdW) _lastBurstAt = now;
+            if (power >= _antiCreaseOffWatts) _lastBurstAt = now;
             _antiCreaseStandbySeconds = power < _deepOffWatts ? _antiCreaseStandbySeconds + PollSeconds : 0;
 
             if (_deepOffSeconds > 0 && _antiCreaseStandbySeconds >= _deepOffSeconds) reason = "standby";
-            else if ((now - _lastBurstAt).TotalSeconds >= AntiCreaseQuietSeconds)    reason = "bursts_stopped";
-            else if (now - _antiCreaseHoldSince >= AntiCreaseMaxHold)                reason = "max_hold";
+            else if ((now - _lastBurstAt).TotalSeconds >= _antiCreaseQuietSeconds)   reason = "below_off_watts";
+            else if (_antiCreaseMaxHoldMinutes > 0
+                  && (now - _antiCreaseHoldSince).TotalMinutes >= _antiCreaseMaxHoldMinutes) reason = "max_hold";
         }
         if (reason is null) return;
 

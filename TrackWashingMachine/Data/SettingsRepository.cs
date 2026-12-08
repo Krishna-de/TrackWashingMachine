@@ -95,6 +95,18 @@ public sealed class MachineTuning
     public int AntiCreaseBurstSeconds { get; set; }
 
     /// <summary>
+    /// Switch-off rule after anti-crease: the plug is switched off once power has stayed
+    /// below AntiCreaseOffWatts for AntiCreaseQuietSeconds. Set it between the dryer's
+    /// standby (~1.5 W, door opened or anti-crease over) and its anti-crease rest (~4.3 W),
+    /// so the plug is never cut while anti-crease is still running.
+    /// </summary>
+    public double AntiCreaseOffWatts { get; set; }
+    public int    AntiCreaseQuietSeconds { get; set; }
+
+    /// <summary>Safety cap on how long the plug is held on for anti-crease.</summary>
+    public int AntiCreaseMaxHoldMinutes { get; set; }
+
+    /// <summary>
     /// "v2" (default) or "legacy". Selects how the billable end of a cycle is decided:
     /// v2 bills to the last poll that drew real power; legacy bills to the moment the
     /// end delay expired, which includes the cool-down. Kept switchable so the two can be
@@ -113,6 +125,7 @@ public sealed class MachineTuning
         DeepOffWatts = 0, DeepOffSeconds = 0,   // no fast path
         CoolDownGuardSeconds = 0,
         AntiCreaseBurstSeconds = 0,
+        AntiCreaseOffWatts = 3, AntiCreaseQuietSeconds = 60, AntiCreaseMaxHoldMinutes = 180,
         Algorithm = "legacy"
     };
 
@@ -130,7 +143,10 @@ public sealed class MachineTuning
             CoolDownGuardSeconds = 300,  // dryer: never cut power within 5 min of activity
             // Nov 2026 traces: anti-crease bursts last 1-2 polls (5-10 s); drying and the
             // cool-down tumble run for minutes without a break.
-            AntiCreaseBurstSeconds = 10
+            AntiCreaseBurstSeconds = 10,
+            // Nov 2026 traces: anti-crease never drops below 4.1 W between tumbles (apart
+            // from 10-20 s read glitches); standby after it is 1.4-1.7 W.
+            AntiCreaseOffWatts = 3, AntiCreaseQuietSeconds = 60, AntiCreaseMaxHoldMinutes = 180
         }
         : new MachineTuning
         {
@@ -138,6 +154,7 @@ public sealed class MachineTuning
             IdleWatts = 6, IdleShutoffSeconds = 600, StartDebounceSamples = 3,
             DeepOffWatts = 2, DeepOffSeconds = 300,
             CoolDownGuardSeconds = 0,    // washer does not cool-down tumble
-            AntiCreaseBurstSeconds = 0   // washer has no anti-crease phase
+            AntiCreaseBurstSeconds = 0,  // washer has no anti-crease phase
+            AntiCreaseOffWatts = 3, AntiCreaseQuietSeconds = 60, AntiCreaseMaxHoldMinutes = 180
         };
 }

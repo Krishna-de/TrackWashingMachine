@@ -460,29 +460,50 @@ public class MachineMonitorServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Dryer_AntiCrease_PlugStaysOnUntilBurstsStop()
+    public async Task Dryer_AntiCrease_PlugStaysOnAboveOffWatts()
     {
         UseDryer();
         await DryAndCoolAsync();
 
         await AntiCreaseAsync(minutes: 120);              // the longest seen ran 119 min
+        await DryerTickAsync(4.3, times: 360);             // 30 min resting at 4.3 W
         await _tapo.DidNotReceive().TurnOffAsync();
-
-        await DryerTickAsync(4.3, times: 119);             // just under 10 min of quiet
-        await _tapo.DidNotReceive().TurnOffAsync();
-        await DryerTickAsync(4.3, times: 2);
-        await _tapo.Received(1).TurnOffAsync();
-        Assert.False(_dryer.AntiCreaseHold);
+        Assert.True(_dryer.AntiCreaseHold);
     }
 
     [Fact]
-    public async Task Dryer_AntiCrease_LaundryTakenOut_SwitchesOffAtStandby()
+    public async Task Dryer_AntiCrease_ZeroReadGlitch_DoesNotSwitchOff()
+    {
+        UseDryer();
+        await DryAndCoolAsync();
+        await AntiCreaseAsync(minutes: 10);
+
+        await DryerTickAsync(0, times: 4);                 // 20 s of 0 W reads, as on 29 Nov
+        await AntiCreaseAsync(minutes: 10);
+        await _tapo.DidNotReceive().TurnOffAsync();
+    }
+
+    [Fact]
+    public async Task Dryer_AntiCrease_BelowOffWatts_SwitchesOffAfterDelay()
     {
         UseDryer();
         await DryAndCoolAsync();
         await AntiCreaseAsync(minutes: 20);
 
-        await DryerTickAsync(1.5, times: 36);              // door opened: standby, 3 min
+        await DryerTickAsync(1.5, times: 11);              // standby (door opened), 55 s
+        await _tapo.DidNotReceive().TurnOffAsync();
+        await DryerTickAsync(1.5, times: 1);               // 60 s below 3 W
+        await _tapo.Received(1).TurnOffAsync();
+        Assert.False(_dryer.AntiCreaseHold);
+    }
+
+    [Fact]
+    public async Task Dryer_AntiCrease_MaxHold_SwitchesOff()
+    {
+        UseDryer();
+        await DryAndCoolAsync();
+        await AntiCreaseAsync(minutes: 15);                // hold starts 7 min in
+        await DryerTickAsync(4.3, times: 12 * 60 * 3);     // 3 h resting at 4.3 W
         await _tapo.Received(1).TurnOffAsync();
         Assert.False(_dryer.AntiCreaseHold);
     }
