@@ -443,87 +443,68 @@ public class MachineMonitorServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Dryer_AntiCrease_DoesNotHoldCycleOpen_AndBillsToCoolDownEnd()
+    public async Task Dryer_AntiCrease_EndsCycleAndSwitchesOff_BilledToCoolDownEnd()
     {
         UseDryer();
         var coolDownEnd = await DryAndCoolAsync();
 
-        await AntiCreaseAsync(minutes: 15);
+        // Two tumbles (at 1.5 and 3 min) mark anti-crease; the 5 min cool-down guard
+        // then decides when the plug may be cut.
+        await AntiCreaseAsync(minutes: 3);
+        Assert.True(_dryer.CycleRunning);
+        await DryerTickAsync(4.3, times: 24);              // 5 min after the cool-down
 
-        // Ended 7 min (the end delay) into anti-crease instead of running to the 4 h guard.
         Assert.False(_dryer.CycleRunning);
+        await _tapo.Received(1).TurnOffAsync();
         var rec = Assert.Single(await RecordsAsync());
         Assert.Equal(coolDownEnd, rec.End);
-        // ...and the drum is still allowed to turn.
-        Assert.True(_dryer.AntiCreaseHold);
-        await _tapo.DidNotReceive().TurnOffAsync();
     }
 
     [Fact]
-    public async Task Dryer_AntiCrease_PlugStaysOnAboveOffWatts()
+    public async Task Dryer_OneShortBlip_DoesNotEndCycle()
     {
         UseDryer();
-        await DryAndCoolAsync();
-
-        await AntiCreaseAsync(minutes: 120);              // the longest seen ran 119 min
-        await DryerTickAsync(4.3, times: 360);             // 30 min resting at 4.3 W
-        await _tapo.DidNotReceive().TurnOffAsync();
-        Assert.True(_dryer.AntiCreaseHold);
-    }
-
-    [Fact]
-    public async Task Dryer_AntiCrease_ZeroReadGlitch_DoesNotSwitchOff()
-    {
-        UseDryer();
-        await DryAndCoolAsync();
-        await AntiCreaseAsync(minutes: 10);
-
-        await DryerTickAsync(0, times: 4);                 // 20 s of 0 W reads, as on 29 Nov
-        await AntiCreaseAsync(minutes: 10);
-        await _tapo.DidNotReceive().TurnOffAsync();
-    }
-
-    [Fact]
-    public async Task Dryer_AntiCrease_BelowOffWatts_SwitchesOffAfterDelay()
-    {
-        UseDryer();
-        await DryAndCoolAsync();
-        await AntiCreaseAsync(minutes: 20);
-
-        await DryerTickAsync(1.5, times: 11);              // standby (door opened), 55 s
-        await _tapo.DidNotReceive().TurnOffAsync();
-        await DryerTickAsync(1.5, times: 1);               // 60 s below 3 W
-        await _tapo.Received(1).TurnOffAsync();
-        Assert.False(_dryer.AntiCreaseHold);
-    }
-
-    [Fact]
-    public async Task Dryer_AntiCrease_MaxHold_SwitchesOff()
-    {
-        UseDryer();
-        await DryAndCoolAsync();
-        await AntiCreaseAsync(minutes: 15);                // hold starts 7 min in
-        await DryerTickAsync(4.3, times: 12 * 60 * 3);     // 3 h resting at 4.3 W
-        await _tapo.Received(1).TurnOffAsync();
-        Assert.False(_dryer.AntiCreaseHold);
-    }
-
-    [Fact]
-    public async Task Dryer_AntiCrease_NewClaimEndsHoldWithoutCuttingPlug()
-    {
-        UseDryer();
-        await DryAndCoolAsync();
-        await AntiCreaseAsync(minutes: 10);
-        Assert.True(_dryer.AntiCreaseHold);
-
         await _dryer.StartCycleAsync(TestUserId, TestUser);
-        await DryerTickAsync(4.3);
-        Assert.False(_dryer.AntiCreaseHold);
-        await _tapo.DidNotReceive().TurnOffAsync();
+        await DryerTickAsync(450, times: 120);
+        await DryerTickAsync(0);                           // zero-read glitch mid-drying
+        await DryerTickAsync(450, times: 1);
+        await DryerTickAsync(0);
+        await DryerTickAsync(450, times: 120);
 
-        // Bursts alone (two polls) never pass the three-poll start debounce.
-        await AntiCreaseAsync(minutes: 5);
+        Assert.True(_dryer.CycleRunning);
+        await _tapo.DidNotReceive().TurnOffAsync();
+    }
+
+    [Fact]
+    public async Task Dryer_AntiCreaseBurstsToEnd_IsTunable()
+    {
+        UseDryer();
+        var t = _dryer.GetTuning();
+        t.AntiCreaseBurstsToEnd = 4;
+        _dryer.ApplyTuning(t);
+        await DryAndCoolAsync();
+
+        await AntiCreaseAsync(minutes: 5);                 // three tumbles, guard passed
+        await DryerTickAsync(4.3);
+        Assert.True(_dryer.CycleRunning);
+        await AntiCreaseAsync(minutes: 2);                 // fourth
+        await DryerTickAsync(4.3);                         // counted once it is over
         Assert.False(_dryer.CycleRunning);
+        await _tapo.Received(1).TurnOffAsync();
+    }
+
+    [Fact]
+    public async Task Washer_ShortBursts_DoNotEndCycle_AntiCreaseIsOff()
+    {
+        // The washer's defaults leave anti-crease handling off: short draws count as work.
+        await _sut.StartCycleAsync(TestUserId, TestUser);
+        await TickAsync(plugOn: true, powerW: 300, times: 3);
+        for (var i = 0; i < 5; i++)
+        {
+            await TickAsync(plugOn: true, powerW: 1,  times: 2);   // under its 15 s end delay
+            await TickAsync(plugOn: true, powerW: 50, times: 1);
+        }
+        Assert.True(_sut.CycleRunning);
     }
 
     [Fact]
@@ -535,7 +516,6 @@ public class MachineMonitorServiceTests : IAsyncLifetime
         await DryerTickAsync(1.5, times: 84);              // standby straight after cool-down
 
         Assert.False(_dryer.CycleRunning);
-        Assert.False(_dryer.AntiCreaseHold);
         await _tapo.Received(1).TurnOffAsync();
         Assert.Equal(coolDownEnd, Assert.Single(await RecordsAsync()).End);
     }
