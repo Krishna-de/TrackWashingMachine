@@ -253,6 +253,6 @@ public class PaymentRepositoryTests : IAsyncLifetime
 
         var ver = _keepAlive.CreateCommand();
         ver.CommandText = "PRAGMA user_version";
-        Assert.Equal(11L, (long)(await ver.ExecuteScalarAsync())!);
+        Assert.Equal(12L, (long)(await ver.ExecuteScalarAsync())!);   // 12 adds CycleEndLog
     }
 }

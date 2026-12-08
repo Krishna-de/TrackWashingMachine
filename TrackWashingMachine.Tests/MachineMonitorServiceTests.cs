@@ -519,4 +519,162 @@ public class MachineMonitorServiceTests : IAsyncLifetime
         await _tapo.Received(1).TurnOffAsync();
         Assert.Equal(coolDownEnd, Assert.Single(await RecordsAsync()).End);
     }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // Claim timeout: Start pressed, machine never started
+    // ──────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Claim_NoPowerFor15Minutes_IsCancelledWithoutCharge()
+    {
+        UseDryer();
+        await _dryer.StartCycleAsync(TestUserId, TestUser);
+        Assert.NotNull(_dryer.ClaimExpiresAt);
+
+        await DryerTickAsync(1.5, times: 179);                 // 14 min 55 s: still waiting
+        Assert.Equal(TestUserId, _dryer.CurrentUserId);
+        await _tapo.DidNotReceive().TurnOffAsync();
+
+        await DryerTickAsync(1.5);                             // 15 min
+        Assert.Equal(0, _dryer.CurrentUserId);
+        Assert.False(_dryer.CycleRunning);
+        Assert.Null(_dryer.ClaimExpiresAt);
+        await _tapo.Received(1).TurnOffAsync();
+        Assert.Empty(await RecordsAsync());                    // nothing to bill
+
+        // Laundry goes in later: the plug coming back on must not re-claim on its own.
+        await DryerTickAsync(450, times: 5);
+        Assert.False(_dryer.CycleRunning);
+        Assert.Equal(0, _dryer.CurrentUserId);
+    }
+
+    [Fact]
+    public async Task Claim_MachineStartsWithin15Minutes_RunsNormally()
+    {
+        UseDryer();
+        await _dryer.StartCycleAsync(TestUserId, TestUser);
+        await DryerTickAsync(1.5, times: 150);                 // 12.5 min loading
+        await DryerTickAsync(450, times: 200);                 // starts and keeps drying past 15 min
+        Assert.True(_dryer.CycleRunning);
+        Assert.Equal(TestUserId, _dryer.CurrentUserId);
+        Assert.Null(_dryer.ClaimExpiresAt);
+        Assert.Single(await RecordsAsync());
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // Finish estimate
+    // ──────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Dryer_Estimate_TypicalDryThenExactCoolDown()
+    {
+        UseDryer();
+        await _dryer.StartCycleAsync(TestUserId, TestUser);
+        await DryerTickAsync(450, times: 3);                   // started
+        var started = _clock;
+        Assert.Equal("drying", _dryer.Phase);
+        var est = _dryer.EstimatedEndUtc!.Value;
+        // 140 min of drying + 9 min cool-down from the start, within a poll
+        Assert.InRange((est - started).TotalMinutes, 148.5, 149.5);
+
+        await DryerTickAsync(450, times: 12 * 60);             // 60 min more
+        await DryerTickAsync(100, times: 12);                  // 1 min into the cool-down
+        Assert.Equal("cooling", _dryer.Phase);
+        Assert.InRange((_dryer.EstimatedEndUtc!.Value - _clock).TotalMinutes, 7.5, 8.5);
+    }
+
+    [Fact]
+    public void Washer_Estimate_HeatedVsCold()
+    {
+        var t0 = new DateTime(2026, 11, 7, 9, 0, 0, DateTimeKind.Utc);
+        var heated = new CycleEstimator("Washer", t0);
+        heated.Add(t0.AddMinutes(1), 20);
+        Assert.Equal(t0.AddMinutes(82), heated.EstimatedEnd);  // heater not due yet: assume heated
+        heated.Add(t0.AddMinutes(3), 2000);
+        heated.Add(t0.AddMinutes(30), 25);
+        Assert.Equal(t0.AddMinutes(82), heated.EstimatedEnd);
+        heated.Add(t0.AddMinutes(80), 25);                     // past the usual length
+        Assert.Equal(t0.AddMinutes(90), heated.EstimatedEnd);
+        heated.Add(t0.AddMinutes(112), 25);
+        Assert.Null(heated.EstimatedEnd);                      // outran every typical length
+
+        var cold = new CycleEstimator("Washer", t0);
+        cold.Add(t0.AddMinutes(10), 25);                       // no heater in the first 6 min
+        Assert.Equal(t0.AddMinutes(50), cold.EstimatedEnd);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // End-of-cycle log
+    // ──────────────────────────────────────────────────────────────────────
+
+    private async Task<List<CycleEndLogEntry>> EndLogAsync()
+    {
+        using var scope = _scopeFactory.CreateScope();
+        return await new CycleEndLogRepository(scope.ServiceProvider.GetRequiredService<SqliteDb>())
+            .GetRecentAsync();
+    }
+
+    private CycleEndLogger NewEndLogger()
+    {
+        using var scope = _scopeFactory.CreateScope();
+        return new CycleEndLogger(_eventLog, scope.ServiceProvider.GetRequiredService<SqliteDb>(),
+                                  NullLogger<CycleEndLogger>.Instance);
+    }
+
+    [Fact]
+    public async Task EndLog_RecordsWhyAndWhenEachCycleEnded()
+    {
+        var logger = NewEndLogger();
+        UseDryer();
+
+        // 1: a claim that never started
+        await _dryer.StartCycleAsync(TestUserId, TestUser);
+        await DryerTickAsync(1.5, times: 180);
+        // 2: a full dry ending in anti-crease
+        await DryAndCoolAsync();
+        await AntiCreaseAsync(minutes: 10);
+        Assert.False(_dryer.CycleRunning);
+        await logger.DrainAsync();
+
+        var log = await EndLogAsync();
+        Assert.Equal(2, log.Count);
+        Assert.Equal("cycle_ended", log[0].Reason);
+        Assert.Equal("anti_crease", log[0].Detail);
+        Assert.Equal("Dryer", log[0].Machine);
+        Assert.Equal(TestUser, log[0].Username);
+        Assert.True(log[0].DurationMin > 30);
+        Assert.Equal("claim_expired", log[1].Reason);
+        Assert.Equal(0, log[1].AmountDue);
+    }
+
+    [Fact]
+    public async Task EndLog_KeepsThirtyDays()
+    {
+        var logger = NewEndLogger();
+        var now = new DateTime(2026, 12, 8, 12, 0, 0, DateTimeKind.Utc);
+        using (var scope = _scopeFactory.CreateScope())
+        {
+            var repo = new CycleEndLogRepository(scope.ServiceProvider.GetRequiredService<SqliteDb>());
+            var p = System.Text.Json.JsonSerializer.SerializeToElement(new { username = TestUser });
+            await repo.AddAsync(now.AddDays(-31), "cycle_ended", "Washer", p);
+            await repo.AddAsync(now.AddDays(-29), "cycle_ended", "Washer", p);
+        }
+
+        logger.UtcNow = () => now;
+        await logger.PruneAsync();
+
+        var left = Assert.Single(await EndLogAsync());
+        Assert.Equal(now.AddDays(-29), left.LoggedAt);
+    }
+
+    [Fact]
+    public async Task EndLog_IgnoresIdleOffWithNobodyAndOtherEvents()
+    {
+        var logger = NewEndLogger();
+        _eventLog.Write("idle_auto_off", "Washer", new { idle_seconds = 600 });
+        _eventLog.Write("cycle_started", "Washer", new { user_id = 1 });
+        _eventLog.Write("plug_on", "Washer", new { power_w = 1.0 });
+        await logger.DrainAsync();
+        Assert.Empty(await EndLogAsync());
+    }
 }

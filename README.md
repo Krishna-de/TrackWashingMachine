@@ -17,7 +17,18 @@ real power traces — see [docs/MACHINE-TUNING.md](docs/MACHINE-TUNING.md).
 
 **Billing.** €0.50 per started hour, first 5 minutes free. A cycle is billed to
 the last poll that drew real power, so the wind-down after a machine finishes is
-never charged.
+never charged. A Start the machine does not follow with power draw within 15
+minutes is cancelled: no charge, plug off, and the tenant presses Start again.
+
+**End-of-cycle log.** Why and when each cycle ended (finished, anti-crease,
+claim expired, plug cut, unreachable, force-ended, stopped by an admin) is
+saved in the `CycleEndLog` table for 30 days, then pruned automatically.
+Admins can read it at `/api/admin/cycle-end-log?machine=Dryer`.
+
+**Finish estimate.** The home screen's countdown comes from what the machine
+is doing: heated washes take about 82 min, washes without the heater about 50;
+a dryer's drying phase usually takes 140 min, then a 9-minute cool-down that is
+counted down exactly once it starts. See `Services/CycleEstimator.cs`.
 
 Each tenant has one account, like a bank account: every cycle is a charge, every
 payment or correction is its own entry, and the balance is charges minus entries.
