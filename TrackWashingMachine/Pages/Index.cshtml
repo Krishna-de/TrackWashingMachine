@@ -253,7 +253,6 @@ else
 <script src="~/js/ledger.js" asp-append-version="true"></script>
 <script>
 const machineState = { washer: null, dryer: null };       // last status per machine
-const avgSeconds   = { washer: 60 * 60, dryer: 45 * 60 }; // refined from the tenant's own history
 let lastRefreshed  = null;
 
 document.getElementById('greet').textContent = (h =>
@@ -290,7 +289,7 @@ function updateTile(key, s) {
 
     // A cycle just finished: refresh figures, and tell its owner if this page is open.
     if (prev?.cycleRunning && !busy) {
-        loadMyBill(); loadMyStats();
+        loadMyBill();
         if (IS_ADMIN) { loadCycles(); loadAdminStats(); loadAdminOutstanding(); }
         if (prev.currentUser === MY_NAME) notifyCycleDone(key === 'washer' ? 'washing' : 'drying');
     }
@@ -333,13 +332,22 @@ function paintVisual(key) {
     const el = document.getElementById(`visual-${key}`);
     const color = key === 'washer' ? 'var(--washer-500)' : 'var(--dryer-500)';
     if (s.cycleRunning && s.startedAt) {
-        const elapsed = (Date.now() - new Date(s.startedAt).getTime()) / 1000;
-        const avg = avgSeconds[key];
-        el.innerHTML = elapsed < avg
-            ? ring(elapsed / avg, color, mins(avg - elapsed), 'left (est.)')
-            : ring(1, color, mins(elapsed), 'running');
+        // The server estimates the finish from what the machine is doing (heater, drying,
+        // cool-down); with no estimate the cycle has outrun its usual length.
+        const now     = Date.now();
+        const elapsed = (now - new Date(s.startedAt).getTime()) / 1000;
+        const left    = s.estimatedEnd ? (new Date(s.estimatedEnd).getTime() - now) / 1000 : 0;
+        if (left > 0) {
+            const at = new Date(s.estimatedEnd).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            el.innerHTML = ring(elapsed / (elapsed + left), color, mins(Math.max(60, left)),
+                                (s.phase === 'cooling' ? 'cooling · ' : 'left · ') + `~${at}`);
+        } else {
+            el.innerHTML = ring(1, color, mins(elapsed), 'running');
+        }
     } else if (s.currentUser) {
-        el.innerHTML = `<div class="dots"><i></i><i></i><i></i></div>Waiting for the<br>machine to start`;
+        const expires = s.claimExpiresAt ? (new Date(s.claimExpiresAt).getTime() - Date.now()) / 1000 : 0;
+        el.innerHTML = `<div class="dots"><i></i><i></i><i></i></div>Waiting for the<br>machine to start`
+            + (expires > 0 ? `<small class="d-block text-muted mt-1">Cancelled, free of charge, if it<br>hasn't started in ${mins(Math.max(60, expires))}</small>` : '');
     } else if (IS_ADMIN && s.plugOn && (s.powerWatts ?? 0) >= (s.startThresholdW ?? 10)) {
         el.innerHTML = `<div class="big">⚡</div>Drawing power,<br>nobody assigned`;
     } else {
@@ -626,17 +634,6 @@ async function loadMyBill() {
     }
 }
 
-// Average cycle length (for the countdown) from the tenant's own history.
-async function loadMyStats() {
-    if (IS_ADMIN) return;
-    const month = new Date().toISOString().slice(0, 7);
-    try {
-        const stats = await (await fetch(`/api/consumption/mystats/${month}`)).json();
-        for (const s of stats)
-            if (s.avgSeconds > 0) avgSeconds[s.machineType === 'Dryer' ? 'dryer' : 'washer'] = s.avgSeconds;
-    } catch {}
-}
-
 // ── Admin ──────────────────────────────────────────────────────────────
 async function loadAdminStats() {
     if (!IS_ADMIN) return;
@@ -734,7 +731,6 @@ function notifyCycleDone(what) {
 }
 
 fetchStatus();
-loadMyStats();
 loadMyBill();
 loadAnnouncement();
 loadAdminStats();

@@ -33,6 +33,11 @@ builder.Services.AddScoped<PaymentRepository>();
 builder.Services.AddScoped<MachineStateRepository>();
 builder.Services.AddScoped<SettingsRepository>();
 builder.Services.AddScoped<AnnouncementRepository>();
+builder.Services.AddScoped<CycleEndLogRepository>();
+// End-of-cycle log (30 days in the DB). Registered before the monitors so it is listening
+// before either of them can end a cycle.
+builder.Services.AddSingleton<CycleEndLogger>();
+builder.Services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<CycleEndLogger>());
 
 // Keyed Tapo services — each creates its own HttpClient+CookieContainer
 builder.Services.AddKeyedSingleton<ITapoService>("washer", (sp, _) =>
@@ -182,8 +187,17 @@ static object MachineStatus(MachineMonitorService m) => new
     plugOn           = m.PlugOn,
     startedAt        = m.ClaimedAt,
     isIdle           = m.IsIdle,
-    startThresholdW  = m.StartThresholdW
+    startThresholdW  = m.StartThresholdW,
+    estimatedEnd     = m.EstimatedEndUtc,
+    phase            = m.Phase,
+    claimExpiresAt   = m.ClaimExpiresAt
 };
+
+// ── Admin: end-of-cycle log (last 30 days) ────────────────────────────────
+app.MapGet("/api/admin/cycle-end-log", async (string? machine, int? limit, CycleEndLogRepository repo) =>
+    Results.Ok(await repo.GetRecentAsync(
+        machine is "Washer" or "Dryer" ? machine : null, limit ?? 200))
+).RequireAuthorization("AdminOnly");
 
 // ── Machine Control ────────────────────────────────────────────────────────
 

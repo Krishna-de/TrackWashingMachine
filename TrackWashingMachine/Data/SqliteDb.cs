@@ -315,5 +315,32 @@ public class SqliteDb
             await m.ExecuteNonQueryAsync();
             tx.Commit();
         }
+
+        if (version < 12)
+        {
+            // Why and when each cycle ended (normal finish, anti-crease, claim expired, plug
+            // cut, ...). Kept 30 days and pruned by CycleEndLogger; nothing else reads it.
+            var m = conn.CreateCommand();
+            m.CommandText = """
+                CREATE TABLE IF NOT EXISTS CycleEndLog (
+                    Id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                    LoggedAt    TEXT    NOT NULL,   -- UTC, when the end was detected
+                    Machine     TEXT    NOT NULL,
+                    Reason      TEXT    NOT NULL,   -- event type, e.g. cycle_ended, claim_expired
+                    Detail      TEXT,               -- e.g. anti_crease, deep_off, end_delay
+                    UserId      INTEGER,
+                    Username    TEXT,
+                    StartedAt   TEXT,
+                    EndedAt     TEXT,               -- billed end
+                    DurationMin REAL,
+                    EnergyKWh   REAL,
+                    AmountDue   REAL,
+                    Payload     TEXT    NOT NULL    -- the full event, as JSON
+                );
+                CREATE INDEX IF NOT EXISTS IX_CycleEndLog_LoggedAt ON CycleEndLog(LoggedAt);
+                PRAGMA user_version = 12;
+            """;
+            await m.ExecuteNonQueryAsync();
+        }
     }
 }

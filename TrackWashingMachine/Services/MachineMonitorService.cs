@@ -54,6 +54,18 @@ public class MachineMonitorService : BackgroundService
     private DateTime _lastCycleEndedAt;
     private const int WindowMinutes = 30;   // resume window AND claim grace period
 
+    // ── Claim timeout ─────────────────────────────────────────────────────
+    /// <summary>
+    /// A claim (Start pressed) that the machine has not followed with real power draw within
+    /// this long is cancelled: no record, no charge, plug off, and the tenant presses Start
+    /// again when the laundry is actually in. Logs show machines start 0-5 min after a claim;
+    /// on Dec 4 one claim sat 87 min and that wait was billed.
+    /// </summary>
+    internal static readonly TimeSpan ClaimTimeout = TimeSpan.FromMinutes(15);
+
+    /// <summary>Phase-aware finish estimate for the running cycle.</summary>
+    private CycleEstimator? _estimator;
+
     // ── Power logging ─────────────────────────────────────────────────────
     private readonly record struct PowerSample(DateTime Timestamp, double PowerW, double ElapsedSeconds);
     private List<PowerSample>? _powerLog;
@@ -103,6 +115,13 @@ public class MachineMonitorService : BackgroundService
     public DateTime? ClaimedAt       => _currentUserId > 0 ? _claimedAt : null;
     public bool      IsIdle          => !_cycleRunning && PlugOn && CurrentPowerW < _startThresholdW;
     public double    StartThresholdW => _startThresholdW;
+    /// <summary>When the laundry is expected to be done; null if unknown or overdue.</summary>
+    public DateTime? EstimatedEndUtc => _cycleRunning ? _estimator?.EstimatedEnd : null;
+    /// <summary>washing, drying or cooling while a cycle runs.</summary>
+    public string?   Phase           => _cycleRunning ? _estimator?.Phase : null;
+    /// <summary>When a claim that the machine has not started on will be cancelled.</summary>
+    public DateTime? ClaimExpiresAt  => !_cycleRunning && _currentUserId > 0 && _claimedAt != default
+                                        ? _claimedAt + ClaimTimeout : null;
 
     /// <summary>Current tuning, for the admin settings screen.</summary>
     public MachineTuning GetTuning() => new()
@@ -242,6 +261,7 @@ public class MachineMonitorService : BackgroundService
                     _cycleRunning    = true;
                     _startTime       = open.StartTime;
                     _powerLog        = new List<PowerSample>();
+                    _estimator       = new CycleEstimator(MachineName, open.StartTime);
                     _logger.LogInformation("{Machine} restored active cycle #{Id} for {User} (started {At:u})",
                         MachineName, open.Id, saved.Username, open.StartTime);
                     await repo.DeleteOrphanedOpenRecordsAsync(MachineName, open.Id);
@@ -404,6 +424,7 @@ public class MachineMonitorService : BackgroundService
                 return;
             }
             _cycleRunning = true;
+            _estimator    = new CycleEstimator(MachineName, now);
             try   { _startEnergy = await _tapo.GetTotalEnergyAsync(); }
             catch (Exception ex)
             {
@@ -416,6 +437,28 @@ public class MachineMonitorService : BackgroundService
                 threshold_w = _startThresholdW
             });
             _logger.LogInformation("{Machine} cycle STARTED for {User} (power={W}W)", MachineName, _currentUsername, power);
+        }
+
+        // ── Claim timeout: Start pressed but the machine never started ────
+        if (!_cycleRunning && _currentUserId > 0 && _claimedAt != default
+            && now - _claimedAt >= ClaimTimeout)
+        {
+            await _tapo.TurnOffAsync();
+            _eventLog.Write("claim_expired", MachineName, new {
+                user_id = _currentUserId, username = _currentUsername,
+                claimed_at = _claimedAt.ToString("o"), ended_at = now.ToString("o"),
+                waited_min = Math.Round((now - _claimedAt).TotalMinutes, 1),
+                power_w = Math.Round(power, 2), threshold_w = _startThresholdW,
+                amount_due = 0.0
+            });
+            _logger.LogInformation("{Machine}: {User}'s claim expired — no power draw within {Min} min, nothing charged",
+                MachineName, _currentUsername, ClaimTimeout.TotalMinutes);
+            // Not a resume candidate: the plug coming back on must not quietly re-claim.
+            _lastCycleUserId   = 0;
+            _lastCycleUsername = "";
+            _idleSeconds       = 0;
+            await FullResetAsync(stateRepo);
+            return;
         }
 
         // ── Idle auto-shutoff ─────────────────────────────────────────────
@@ -454,6 +497,7 @@ public class MachineMonitorService : BackgroundService
         {
             var elapsed = (now - _startTime).TotalSeconds;
             _powerLog.Add(new PowerSample(now, power, elapsed));
+            _estimator?.Add(now, power);
             // power_sample is NOT written to the event log here — it fires every 5 s,
             // producing 720 unbuffered file appends per hour. The CSV already contains
             // the full power trace; the event log captures state transitions only.
@@ -588,9 +632,19 @@ public class MachineMonitorService : BackgroundService
     public async Task StopCycleAsync()
     {
         using var scope = _scopeFactory.CreateScope();
+        var now = UtcNow();
         if (_cycleRunning && _activeRecordId > 0)
             await scope.ServiceProvider.GetRequiredService<ConsumptionRepository>()
-                       .EndRecordAsync(_activeRecordId, UtcNow(), PowerLogKWh());
+                       .EndRecordAsync(_activeRecordId, now, PowerLogKWh());
+        if (_currentUserId > 0)
+            _eventLog.Write("cycle_stopped", MachineName, new {
+                user_id = _currentUserId, username = _currentUsername,
+                started_at = (_cycleRunning ? _startTime : _claimedAt).ToString("o"),
+                ended_at = now.ToString("o"),
+                duration_min = _cycleRunning ? Math.Round((now - _startTime).TotalMinutes, 1) : 0,
+                was_running = _cycleRunning,
+                amount_due = _cycleRunning ? CalculateCharge((now - _startTime).TotalMinutes) : 0.0
+            });
 
         await _tapo.TurnOffAsync();
         FlushPowerLog();
@@ -698,6 +752,7 @@ public class MachineMonitorService : BackgroundService
         _plugOffCount    = 0;
         _activeRecordId  = 0;
         _startEnergy     = null;
+        _estimator       = null;
         _currentUserId   = 0;
         _currentUsername = "";
         _claimedAt       = default;
