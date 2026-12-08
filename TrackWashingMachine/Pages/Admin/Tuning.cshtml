@@ -41,7 +41,8 @@ const FIELDS = [
     { key: 'idleShutoffSeconds',   label: 'Idle shutoff',     unit: 's',       step: '10',  hint: 'How long idle before the plug is switched off' },
     { key: 'deepOffWatts',         label: 'Deep-off watts',   unit: 'W',       step: '0.1', hint: 'Near-zero power means finished, not paused — must be below the end threshold' },
     { key: 'deepOffSeconds',       label: 'Deep-off delay',   unit: 's',       step: '10',  hint: 'Closes the cycle early at that level, so the plug switches off sooner (0 = disabled)' },
-    { key: 'coolDownGuardSeconds', label: 'Cool-down guard',  unit: 's',       step: '10',  hint: 'Never cut the plug within this long of real power draw — protects a dryer tumbling to cool the drum (0 = off)' }
+    { key: 'coolDownGuardSeconds', label: 'Cool-down guard',  unit: 's',       step: '10',  hint: 'Never cut the plug within this long of real power draw — protects a dryer tumbling to cool the drum (0 = off)' },
+    { key: 'antiCreaseBurstSeconds', label: 'Anti-crease burst', unit: 's',     step: '5',   hint: 'Draws this short are anti-crease tumbles, not work: not billed, and the plug stays on until they stop (0 = off)' }
 ];
 
 function esc(s) {
