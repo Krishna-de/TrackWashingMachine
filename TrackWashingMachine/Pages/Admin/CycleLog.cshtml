@@ -1,0 +1,83 @@
+@page
+@model TrackWashingMachine.Pages.Admin.CycleLogModel
+@using TrackWashingMachine.Pages.Admin
+@using System.Globalization
+@{
+    ViewData["Title"] = "Cycle log";
+}
+
+<style>
+    .why      { display:inline-block; border-radius:6px; padding:.1rem .45rem; font-size:.8rem; font-weight:600; }
+    .why-ok   { background:#e8f6ee; color:#1f7a45; }
+    .why-warn { background:#fff4e0; color:#9a5b00; }
+    .why-bad  { background:#fdeaea; color:#b42318; }
+    .why-muted{ background:#f1f2f6; color:#5b6170; }
+</style>
+
+<div class="page-head">
+    <div>
+        <h1>Cycle log</h1>
+        <div class="sub">Why and when each cycle ended. Entries are kept for 30 days.</div>
+    </div>
+    <div class="d-flex gap-2 align-items-center flex-wrap">
+        <form method="get">
+            <select name="machine" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()">
+                <option value="" selected="@(Model.Machine is null)">All machines</option>
+                <option value="Washer" selected="@(Model.Machine == "Washer")">Washer</option>
+                <option value="Dryer" selected="@(Model.Machine == "Dryer")">Dryer</option>
+            </select>
+        </form>
+        <span class="text-muted" style="font-size:.82rem;white-space:nowrap">@Model.Entries.Count entries</span>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table mb-0 table-stack">
+                <thead>
+                    <tr>
+                        <th>Ended</th>
+                        <th>Machine</th>
+                        <th>Reason</th>
+                        <th>User</th>
+                        <th class="text-end">Duration</th>
+                        <th class="text-end">Energy</th>
+                        <th class="text-end">Charge</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.Entries.Count == 0)
+                    {
+                        <tr><td colspan="7" class="text-center text-muted py-4">No cycles have ended in the last 30 days.</td></tr>
+                    }
+                    @foreach (var e in Model.Entries)
+                    {
+                        var (text, tone) = CycleLogModel.Describe(e);
+                        var ended = e.EndedAt ?? e.LoggedAt;
+                        <tr>
+                            <td><time class="local" datetime="@ended.ToUniversalTime().ToString("o")">@ended.ToUniversalTime().ToString("yyyy-MM-dd HH:mm") UTC</time></td>
+                            <td>@e.Machine</td>
+                            <td><span class="why why-@tone" title="@e.Reason@(e.Detail is null ? "" : " / " + e.Detail)">@text</span></td>
+                            <td>@(e.Username ?? "—")</td>
+                            <td class="text-end">@CycleLogModel.Duration(e.DurationMin)</td>
+                            <td class="text-end">@(e.EnergyKWh is { } k ? k.ToString("0.00", CultureInfo.InvariantCulture) + " kWh" : "—")</td>
+                            <td class="text-end">@(e.AmountDue is { } a ? (a == 0 ? "free" : "€" + a.ToString("0.00", CultureInfo.InvariantCulture)) : "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+// Show times in the viewer's own time zone.
+document.querySelectorAll('time.local').forEach(t => {
+    const d = new Date(t.getAttribute('datetime'));
+    t.textContent = d.toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    t.title = d.toLocaleString();
+});
+</script>
+}

@@ -397,10 +397,11 @@
                             <li class="nav-item"><a class="nav-link @Active("/admin/billing")" href="/Admin/Billing">Billing</a></li>
                             <li class="nav-item"><a class="nav-link @Active("/admin/users")" href="/Admin/Users">Users</a></li>
                             <li class="nav-item dropdown">
-                                <a class="nav-link dropdown-toggle @(Active("/admin/tuning") + Active("/admin/powerlogs"))" href="#" data-bs-toggle="dropdown">More</a>
+                                <a class="nav-link dropdown-toggle @(Active("/admin/tuning") + Active("/admin/powerlogs") + Active("/admin/cyclelog"))" href="#" data-bs-toggle="dropdown">More</a>
                                 <ul class="dropdown-menu">
                                     <li><a class="dropdown-item" href="/Admin/Tuning">Machine tuning</a></li>
                                     <li><a class="dropdown-item" href="/Admin/PowerLogs">Power logs</a></li>
+                                    <li><a class="dropdown-item" href="/Admin/CycleLog">Cycle log</a></li>
                                 </ul>
                             </li>
                         }
