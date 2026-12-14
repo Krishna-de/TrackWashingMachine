@@ -25,6 +25,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Ships next to the app binary so deploy.ps1 installs it with every release;
+         POST /api/admin/backup and the 3 AM cron job both run it from there. -->
+    <None Update="Scripts\backup-db.sh" Link="backup-db.sh" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Reference Include="TapoDevices">
       <HintPath>TapoDeviceSrcDlls\TapoDevices.dll</HintPath>
     </Reference>

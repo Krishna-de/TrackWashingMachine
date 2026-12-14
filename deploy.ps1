@@ -124,6 +124,18 @@ Invoke-SSH "sudo cp /tmp/appsettings_bak_$date.json $DeployPath/appsettings.json
 Invoke-SSH "sudo chown -R ${PiUser}:${PiUser} $DeployPath && sudo chmod +x $DeployPath/TrackWashingMachine && echo perms_ok"
 # No setcap needed: the app binds 127.0.0.1:8080 and nginx serves :80.
 
+# Database backup script: shipped in the publish output, run by the admin Backup button
+# and by cron. Strip any CRLF a Windows checkout may have added, make it executable, and
+# point the 3 AM cron job at this copy (replacing any older backup-db.sh line).
+Write-Host "  Installing backup script and cron job..." -ForegroundColor DarkGray
+Invoke-SSH "sed -i 's/\r`$//' $DeployPath/backup-db.sh && chmod +x $DeployPath/backup-db.sh && echo backup_script_ok"
+Invoke-SSH "(crontab -l 2>/dev/null | grep -v 'backup-db.sh'; echo '0 3 * * * $DeployPath/backup-db.sh >> $DeployPath/Logs/backup.log 2>&1') | crontab - && echo backup_cron_ok"
+$missing = (& ssh.exe @sshOpts $target "for t in sqlite3 rclone; do command -v `$t >/dev/null || printf '%s ' `$t; done").Trim()
+if ($missing) {
+    Write-Host "  WARNING: backups will fail until these are installed on the Pi: $missing" -ForegroundColor Yellow
+    Write-Host "    sqlite3: sudo apt install sqlite3 -y    rclone: see SETUP.md section 8" -ForegroundColor Yellow
+}
+
 # [5/5] Start service
 Write-Host ""
 Write-Host "[5/5] Starting service..." -ForegroundColor Yellow
