@@ -194,18 +194,30 @@ rclone ls "gdrive:LaundryBackups/"
 
 ### Backup script
 
-Already created at `/home/laundry/backup-db.sh`. Runs daily at 3 AM via cron.
-Keeps 30 days of backups in `gdrive:LaundryBackups/`.
+The script lives in the repo at `TrackWashingMachine/Scripts/backup-db.sh` and ships with
+every publish. `deploy.ps1` installs it as `/opt/trackwashingmachine/backup-db.sh`, makes it
+executable and points the daily 3 AM cron job at it (output goes to
+`/opt/trackwashingmachine/Logs/backup.log`). The admin **Backup** button runs the same script.
+It keeps 30 days of backups in `gdrive:LaundryBackups/`.
+
+It needs `sqlite3` (for a consistent snapshot while the app is running) and the rclone remote above:
+
+```bash
+sudo apt install sqlite3 -y
+```
+
+To use a script somewhere else, set `"Backup": { "ScriptPath": "/path/to/backup-db.sh" }` in the
+Pi's `appsettings.json`.
 
 Verify:
 ```bash
 crontab -l
-cat /home/laundry/backup-db.sh
+cat /opt/trackwashingmachine/backup-db.sh
 ```
 
 Test manually:
 ```bash
-/home/laundry/backup-db.sh && rclone ls "gdrive:LaundryBackups/"
+/opt/trackwashingmachine/backup-db.sh && rclone ls "gdrive:LaundryBackups/"
 ```
 
 ---

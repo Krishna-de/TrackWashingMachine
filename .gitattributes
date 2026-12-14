@@ -1,0 +1,2 @@
+# Shell scripts run on the Pi: CRLF line endings break them ("bad interpreter").
+*.sh text eol=lf

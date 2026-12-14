@@ -948,11 +948,15 @@ app.MapGet("/api/admin/financial-summary", async (SqliteDb db, PaymentRepository
     });
 }).RequireAuthorization("AdminOnly");
 
-app.MapPost("/api/admin/backup", async (ILogger<Program> logger) =>
+app.MapPost("/api/admin/backup", async (IConfiguration config, ILogger<Program> logger) =>
 {
-    const string script = "/home/washpi/backup-db.sh";
+    // The script ships with the app (Scripts/backup-db.sh, published next to the binary),
+    // so deploy.ps1 installs it on every release. Backup:ScriptPath overrides the location.
+    var script = config["Backup:ScriptPath"];
+    if (string.IsNullOrWhiteSpace(script))
+        script = Path.Combine(AppContext.BaseDirectory, "backup-db.sh");
     if (!File.Exists(script))
-        return Results.Problem($"Backup script not found: {script}", statusCode: 500);
+        return Results.Problem($"Backup script not found: {script}. Redeploy with deploy.ps1, or set Backup:ScriptPath in appsettings.json.", statusCode: 500);
     try
     {
         var psi = new System.Diagnostics.ProcessStartInfo("bash", script)
