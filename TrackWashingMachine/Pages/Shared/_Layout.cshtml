@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#ffffff" />
     <title>@ViewData["Title"]</title>
     <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" asp-append-version="true" />
     <style>
         /* Inter, served from wwwroot/fonts (SIL Open Font License, see Inter-OFL.txt) so it
            looks the same on every phone and needs nothing from the internet. The latin-ext
@@ -478,8 +478,7 @@
     </div>
 }
 
-<script src="~/lib/jquery/dist/jquery.min.js"></script>
-<script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+<script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js" asp-append-version="true"></script>
 <script>
 // Label the cells of every .table-stack table with their column header, including rows
 // that pages render later, so the phone card layout can show "STARTED", "DURATION"…

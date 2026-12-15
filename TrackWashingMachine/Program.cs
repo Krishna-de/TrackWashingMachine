@@ -129,7 +129,19 @@ using (var scope = app.Services.CreateScope())
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error");
 
-app.UseStaticFiles();
+// Static files carry no Cache-Control by default, which leaves browsers to guess a
+// freshness lifetime of 10% of the file's age. A deploy rewrites these files, so right
+// after one their lifetime is minutes and every page switch revalidates all of them.
+// Requests from asp-append-version carry ?v=<content hash>, so a changed file gets a new
+// URL and its old URL can be cached forever; the rest (the Inter woff2 files) never
+// change content under a given name, so a week is safe.
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl =
+        ctx.Context.Request.Query.ContainsKey("v")
+            ? "public,max-age=31536000,immutable"
+            : "public,max-age=604800"
+});
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
