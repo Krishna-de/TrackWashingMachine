@@ -6,6 +6,11 @@ param(
     [string]$ArchivePath = "/opt/trackwashingmachine_archive",
     [string]$ServiceName = "trackwashingmachine",
     [string]$PublishDir  = "$PSScriptRoot\publish",
+    # Archive choice. Left alone the script asks, as before; -Archive or -NoArchive answers
+    # it up front so a deploy can run unattended (and so it can be driven by a tool that
+    # cannot type into the prompt).
+    [switch]$Archive,
+    [switch]$NoArchive,
     # SSH key for the Pi. SSH only tries standard key names on its own, so the key is
     # passed explicitly. If this default file doesn't exist, SSH's own defaults are used.
     [string]$KeyFile     = "$env:USERPROFILE\.ssh\id_ed25519_laundry"
@@ -79,8 +84,17 @@ if ($LASTEXITCODE -ne 0) {
 
 # [1/5] Archive (optional)
 Write-Host ""
-$ans = Read-Host "[1/5] Archive current deployment before updating? [Y/n]"
-if ($ans -ne 'n' -and $ans -ne 'N') {
+if ($Archive -and $NoArchive) {
+    Write-Host "ERROR: pass -Archive or -NoArchive, not both." -ForegroundColor Red
+    exit 1
+}
+if     ($Archive)   { $doArchive = $true;  Write-Host "[1/5] Archiving (-Archive)." }
+elseif ($NoArchive) { $doArchive = $false; Write-Host "[1/5] Skipping archive (-NoArchive)." }
+else {
+    $ans = Read-Host "[1/5] Archive current deployment before updating? [Y/n]"
+    $doArchive = ($ans -ne 'n' -and $ans -ne 'N')
+}
+if ($doArchive) {
     Write-Host "  Archiving to $ArchivePath/$date ..." -ForegroundColor Yellow
     Invoke-SSH "sudo mkdir -p $ArchivePath && sudo cp -r $DeployPath $ArchivePath/$date && echo archive_ok"
 } else {
@@ -130,7 +144,12 @@ Invoke-SSH "sudo chown -R ${PiUser}:${PiUser} $DeployPath && sudo chmod +x $Depl
 Write-Host "  Installing backup script and cron job..." -ForegroundColor DarkGray
 Invoke-SSH "sed -i 's/\r`$//' $DeployPath/backup-db.sh && chmod +x $DeployPath/backup-db.sh && echo backup_script_ok"
 Invoke-SSH "(crontab -l 2>/dev/null | grep -v 'backup-db.sh'; echo '0 3 * * * $DeployPath/backup-db.sh >> $DeployPath/Logs/backup.log 2>&1') | crontab - && echo backup_cron_ok"
-$missing = (& ssh.exe @sshOpts $target "for t in sqlite3 rclone; do command -v `$t >/dev/null || printf '%s ' `$t; done").Trim()
+# When nothing is missing the remote command prints nothing at all, and ssh then returns
+# $null. Calling .Trim() on that threw, and with $ErrorActionPreference = "Stop" the script
+# died here -- after the service had been stopped and before it was started again, leaving
+# the app down and nginx serving 502 with no error shown beyond this line. Out-String gives
+# a string whatever comes back, including nothing.
+$missing = ((& ssh.exe @sshOpts $target "for t in sqlite3 rclone; do command -v `$t >/dev/null || printf '%s ' `$t; done") | Out-String).Trim()
 if ($missing) {
     Write-Host "  WARNING: backups will fail until these are installed on the Pi: $missing" -ForegroundColor Yellow
     Write-Host "    sqlite3: sudo apt install sqlite3 -y    rclone: see SETUP.md section 8" -ForegroundColor Yellow
