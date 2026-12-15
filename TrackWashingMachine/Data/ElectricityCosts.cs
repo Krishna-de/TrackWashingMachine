@@ -174,18 +174,20 @@ public class TariffRepository
     {
         tariffs ??= await GetAllAsync();
 
-        // Every finished cycle counts, the admin's own included: the meter does not care
-        // who ran the machine. Days are UTC, the same as billing months.
+        // Tenants' cycles only: the admin's own laundry is left out of the laundry's
+        // accounts, so the cost set against tenants' charges is the fixed charge plus the
+        // electricity tenants used. Days are UTC, the same as billing months.
         var cycles = new List<(DateOnly, double)>();
         using (var conn = _db.GetConnection())
         {
             await conn.OpenAsync();
             var cmd = conn.CreateCommand();
             cmd.CommandText = """
-                SELECT substr(StartTime, 1, 10), EnergyUsedKWh
-                FROM ConsumptionRecords
-                WHERE EndTime IS NOT NULL AND EnergyUsedKWh > 0
-                  AND StartTime >= $from AND StartTime < $to
+                SELECT substr(c.StartTime, 1, 10), c.EnergyUsedKWh
+                FROM ConsumptionRecords c
+                JOIN Users u ON u.Id = c.UserId
+                WHERE u.IsAdmin = 0 AND c.EndTime IS NOT NULL AND c.EnergyUsedKWh > 0
+                  AND c.StartTime >= $from AND c.StartTime < $to
             """;
             cmd.Parameters.AddWithValue("$from", ElectricityCost.Iso(from));
             cmd.Parameters.AddWithValue("$to",   ElectricityCost.Iso(toExclusive));

@@ -952,7 +952,7 @@ app.MapGet("/api/admin/financial-summary", async (SqliteDb db, PaymentRepository
 
     return Results.Ok(new
     {
-        totalKwh   = cost.Kwh,          // every cycle since costs start, the admin's included
+        totalKwh   = cost.Kwh,          // tenants' cycles since costs start; the admin's are left out
         energyCost = cost.EnergyCost,
         fixedCost  = cost.FixedCost,
         realCost   = cost.Total,

@@ -128,20 +128,20 @@ public class ElectricityCostsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task MonthCost_IncludesTheAdminsOwnCycles()
+    public async Task MonthCost_LeavesOutTheAdminsOwnCycles()
     {
         await _repo.SaveAsync(D("2026-01-01"), 0.25, 20.00, null);
         await Exec("DELETE FROM ElectricityTariffs WHERE ValidFrom <> '2026-01-01'");
         await Cycle(7, "2026-09-03T10:00:00Z", 1.0);
-        await Cycle(50, "2026-09-04T10:00:00Z", 3.0);   // the admin's: still on the meter
+        await Cycle(50, "2026-09-04T10:00:00Z", 3.0);   // the admin's own laundry: left out
         await Cycle(7, "2026-10-01T10:00:00Z", 5.0);   // next month
 
         var c = await _repo.GetMonthCostAsync(2026, 9);
 
-        Assert.Equal(4.0, c.Kwh);
-        Assert.Equal(1.00, c.EnergyCost);
+        Assert.Equal(1.0, c.Kwh);
+        Assert.Equal(0.25, c.EnergyCost);
         Assert.Equal(20.00, c.FixedCost);
-        Assert.Equal(21.00, c.Total);
+        Assert.Equal(20.25, c.Total);
     }
 
     [Fact]

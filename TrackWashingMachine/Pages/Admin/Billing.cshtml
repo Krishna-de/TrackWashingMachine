@@ -314,8 +314,8 @@ async function loadBilling() {
     loadCost(charged);
 }
 
-// What the month's electricity cost (every cycle, the admin's included, plus the fixed
-// charge), set against what tenants were charged for it.
+// What the month's electricity cost (the fixed charge plus tenants' cycles; the admin's own
+// laundry is left out), set against what tenants were charged for it.
 async function loadCost(charged) {
     const month = currentMonth;
     const resp = await fetch(`/api/admin/costs/${month}`);
@@ -326,7 +326,7 @@ async function loadCost(charged) {
     document.getElementById('sum-elec-cost').textContent  = eur(c.total);
     document.getElementById('sum-cost-split').textContent = c.days === 0
         ? '(no prices set for this month)'
-        : `(€${c.fixedCost.toFixed(2)} fixed + ${c.kwh.toFixed(1)} kWh €${c.energyCost.toFixed(2)})`;
+        : `(€${c.fixedCost.toFixed(2)} fixed + tenants' ${c.kwh.toFixed(1)} kWh €${c.energyCost.toFixed(2)})`;
     const r = document.getElementById('sum-result');
     r.textContent = (res >= 0 ? '+' : '−') + eur(res);
     r.className   = res >= 0.005 ? 'in' : (res <= -0.005 ? 'owe' : '');
