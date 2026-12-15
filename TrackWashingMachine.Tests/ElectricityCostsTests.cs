@@ -180,4 +180,35 @@ public class ElectricityCostsTests : IAsyncLifetime
         Assert.Equal(15.00, c.FixedCost);
         Assert.Equal(1.0, c.Kwh);
     }
+
+    [Fact]
+    public async Task ExistingInstallation_GetsTheNewContract_FreshOneDoesNot()
+    {
+        // Fresh database: only the starting tariff.
+        Assert.DoesNotContain(await _repo.GetAllAsync(), t => t.ValidFrom == "2026-11-17");
+
+        // An installation with history, upgraded from v14.
+        await Cycle(7, "2026-09-03T10:00:00Z", 1.0);
+        await Exec("PRAGMA user_version = 14");
+        await _db.InitializeAsync();
+
+        var yello = (await _repo.GetAllAsync()).Single(t => t.ValidFrom == "2026-11-17");
+        Assert.Equal(0.315, yello.PricePerKwh);
+        Assert.Equal(16.175, yello.FixedPerMonth);   // €194.10 a year
+
+        // The €0.60 rate is only ever added for 1 January, and only while that is ahead.
+        var rates = await new BillingRateRepository(_db).GetAllAsync();
+        var jan = rates.SingleOrDefault(r => r.ValidFrom == "2027-01-01");
+        if (DateTime.UtcNow < new DateTime(2027, 1, 1)) Assert.Equal(0.60, jan!.PerHour);
+        else Assert.Null(jan);
+        Assert.Equal(rates.Count, rates.Select(r => r.ValidFrom).Distinct().Count());
+    }
+
+    [Fact]
+    public void NewContract_AWholeYearCostsTheYearlyCharge()
+    {
+        var tariffs = new[] { T("2026-11-17", 0.315, 16.175) };
+        var c = ElectricityCosts.For(tariffs, D("2026-11-17"), D("2027-11-17"), D("2028-01-01"), []);
+        Assert.Equal(194.10, c.FixedCost, 1);
+    }
 }

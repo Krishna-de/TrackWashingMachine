@@ -393,5 +393,36 @@ public class SqliteDb
             """;
             await m.ExecuteNonQueryAsync();
         }
+
+        if (version < 15)
+        {
+            // The laundry's new electricity contract and the rate that follows from it, for
+            // this installation only (a fresh database, with no cycles yet, starts clean).
+            //  - Yello Strom Lite from 17 Nov 2026, the day after Vattenfall's supply ended:
+            //    31.50 ct/kWh and €194.10 a year, both gross, guaranteed for 12 months.
+            //  - €0.60 per started hour from 1 Jan 2027. At April–September usage that is
+            //    about €27.50 a month from tenants, above their share of the bill (~€16–21)
+            //    once the admin's own laundry is set aside. Only added while 1 January is
+            //    still ahead, so no cycle that already ran is re-priced; after that the rate
+            //    is set in Tuning, which allows future dates only.
+            var m = conn.CreateCommand();
+            m.CommandText = """
+                INSERT INTO ElectricityTariffs (ValidFrom, PricePerKwh, FixedPerMonth, Notes, CreatedAt)
+                SELECT '2026-11-17', 0.315, 16.175, 'Yello Strom Lite, price guarantee to Nov 2027',
+                       strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                WHERE EXISTS (SELECT 1 FROM ConsumptionRecords)
+                  AND NOT EXISTS (SELECT 1 FROM ElectricityTariffs WHERE ValidFrom = '2026-11-17');
+
+                INSERT INTO BillingRates (ValidFrom, PerHour, Notes, CreatedAt)
+                SELECT '2027-01-01', 0.60, 'New electricity contract',
+                       strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                WHERE EXISTS (SELECT 1 FROM ConsumptionRecords)
+                  AND strftime('%Y-%m-%d', 'now') < '2027-01-01'
+                  AND NOT EXISTS (SELECT 1 FROM BillingRates WHERE ValidFrom = '2027-01-01');
+
+                PRAGMA user_version = 15;
+            """;
+            await m.ExecuteNonQueryAsync();
+        }
     }
 }
