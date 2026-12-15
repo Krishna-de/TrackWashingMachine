@@ -79,7 +79,7 @@ public class PaymentRepositoryTests : IAsyncLifetime
         await Cycle(Alice, "2026-03-01T10:00:00Z", minutes);
 
         Assert.Equal(expected, (await Account(Alice)).TotalCharged);
-        Assert.Equal(expected, BillingRules.ChargeFor(minutes));
+        Assert.Equal(expected, BillingRules.ChargeFor(minutes, 0.50));
     }
 
     // ── one balance everywhere ─────────────────────────────────────────────
@@ -253,6 +253,6 @@ public class PaymentRepositoryTests : IAsyncLifetime
 
         var ver = _keepAlive.CreateCommand();
         ver.CommandText = "PRAGMA user_version";
-        Assert.Equal(13L, (long)(await ver.ExecuteScalarAsync())!);   // 12 adds CycleEndLog, 13 ElectricityTariffs
+        Assert.Equal(14L, (long)(await ver.ExecuteScalarAsync())!);   // 12 CycleEndLog, 13 ElectricityTariffs, 14 BillingRates
     }
 }

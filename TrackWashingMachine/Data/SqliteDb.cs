@@ -370,5 +370,28 @@ public class SqliteDb
             """;
             await m.ExecuteNonQueryAsync();
         }
+
+        if (version < 14)
+        {
+            // The hourly rate tenants pay, each from a start day until the next. Pricing SQL
+            // takes the rate on the day a cycle started (BillingRules.RateSql), so raising the
+            // rate leaves every cycle that already ran at the price it was billed at. Seeded
+            // with the €0.50 that was built in until now, from before the first cycle.
+            var m = conn.CreateCommand();
+            m.CommandText = """
+                CREATE TABLE IF NOT EXISTS BillingRates (
+                    Id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ValidFrom  TEXT    NOT NULL UNIQUE,   -- yyyy-MM-dd (UTC day a cycle starts)
+                    PerHour    REAL    NOT NULL,          -- € per started hour
+                    Notes      TEXT,
+                    CreatedAt  TEXT    NOT NULL
+                );
+                INSERT INTO BillingRates (ValidFrom, PerHour, Notes, CreatedAt)
+                SELECT '2000-01-01', 0.50, 'Original rate', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                WHERE NOT EXISTS (SELECT 1 FROM BillingRates);
+                PRAGMA user_version = 14;
+            """;
+            await m.ExecuteNonQueryAsync();
+        }
     }
 }

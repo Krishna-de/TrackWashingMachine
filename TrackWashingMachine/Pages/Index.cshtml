@@ -80,6 +80,8 @@
     .kpi:first-child { border-left:0; }
     .kpi .k { font-size:.76rem; color:var(--muted); }
     .kpi .v { font-size:1.35rem; font-weight:800; letter-spacing:-.01em; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .rate-notice { margin-top:1rem; padding:.75rem 1rem; font-size:.85rem; border-left:4px solid var(--warn); }
+    .rate-notice a { white-space:nowrap; }
     .kpi .s { font-size:.72rem; color:var(--muted); margin-top:.1rem; font-variant-numeric:tabular-nums; }
 
     @@media (max-width: 767.98px) {
@@ -174,6 +176,17 @@
 
 @if (!Model.IsAdmin)
 {
+    var nextRate = TrackWashingMachine.Data.BillingRules.NextRate(DateTime.UtcNow);
+    if (nextRate is not null)
+    {
+        var nowRate = TrackWashingMachine.Data.BillingRules.RateOn(DateTime.UtcNow);
+        <div class="panel rate-notice">
+            <strong>New price from @nextRate.From().ToString("d MMMM yyyy"):</strong>
+            @TrackWashingMachine.Data.BillingRules.Eur(nextRate.PerHour) per started hour
+            (now @TrackWashingMachine.Data.BillingRules.Eur(nowRate)). The first 5 minutes stay free.
+            <a href="/Help#billing">Why?</a>
+        </div>
+    }
     <div class="section-title">Balance <a href="/Consumption">Statement ›</a></div>
     <a class="panel bal-line" href="/Consumption" id="bal-line">
         <div>

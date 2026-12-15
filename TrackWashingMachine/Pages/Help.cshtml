@@ -207,11 +207,23 @@
     <div class="step-num">6</div>
     <div class="step-body">
         <h3>How billing works</h3>
-        <p>Each cycle costs <strong>€0.50 per started hour</strong>, and the first 5 minutes of every cycle are free — so a 1 h 04 min wash is €0.50 and a 1 h 20 min wash is €1.00. Test runs under 5 minutes are not charged.</p>
+        @{
+            var helpRate = TrackWashingMachine.Data.BillingRules.RateOn(DateTime.UtcNow);
+            var helpNext = TrackWashingMachine.Data.BillingRules.NextRate(DateTime.UtcNow);
+            string E(double v) => TrackWashingMachine.Data.BillingRules.Eur(v);
+        }
+        <p>Each cycle costs <strong>@E(helpRate) per started hour</strong>, and the first 5 minutes of every cycle are free — so a 1 h 04 min wash is @E(helpRate) and a 1 h 20 min wash is @E(2 * helpRate). Test runs under 5 minutes are not charged.</p>
+        @if (helpNext is not null)
+        {
+            <p id="billing"><strong>From @helpNext.From().ToString("d MMMM yyyy") the price is @E(helpNext.PerHour) per started hour.</strong>
+            Cycles that start before then keep today's price. The money pays the laundry room's electricity
+            bill, and most of that bill is a fixed monthly charge the supplier takes whether the machines
+            run or not, so the price has to cover it as well as the power each cycle uses.</p>
+        }
         <div class="bill-example">
-            <div class="bill-row"><span class="bill-label">3 washer cycles · 2.5 hrs</span><span>€1.50</span></div>
-            <div class="bill-row"><span class="bill-label">2 dryer cycles · 1.8 hrs</span><span>€1.00</span></div>
-            <div class="bill-row"><span>Total this month</span><span>€2.50</span></div>
+            <div class="bill-row"><span class="bill-label">3 washer cycles · 2.5 hrs</span><span>@E(3 * helpRate)</span></div>
+            <div class="bill-row"><span class="bill-label">2 dryer cycles · 1.8 hrs</span><span>@E(2 * helpRate)</span></div>
+            <div class="bill-row"><span>Total this month</span><span>@E(5 * helpRate)</span></div>
         </div>
     </div>
 </div>

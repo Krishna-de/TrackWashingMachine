@@ -111,7 +111,18 @@
 <div class="bill-head">
     <div>
         <h1>Billing</h1>
-        <div class="sub">€0.50 per started hour · the first 5 minutes of every cycle are free</div>
+        @{
+            var billRate = TrackWashingMachine.Data.BillingRules.RateOn(DateTime.UtcNow);
+            var billNext = TrackWashingMachine.Data.BillingRules.NextRate(DateTime.UtcNow);
+        }
+        <div class="sub">
+            @TrackWashingMachine.Data.BillingRules.Eur(billRate) per started hour · the first 5 minutes of every cycle are free
+            @if (billNext is not null)
+            {
+                <span>· @TrackWashingMachine.Data.BillingRules.Eur(billNext.PerHour) from @billNext.From().ToString("d MMM yyyy")</span>
+            }
+            · <a href="/Admin/Tuning#rate">change</a>
+        </div>
     </div>
     <div class="bill-tools">
         <div class="month-step">
@@ -471,6 +482,15 @@ async function openManualCycle() {
     manualCycleModal.show();
 }
 
+// The hourly rates, so a manual cycle is previewed at the rate of the day it started.
+const RATES = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(
+    TrackWashingMachine.Data.BillingRules.Rates.Select(r => new { r.ValidFrom, r.PerHour })));
+function rateOn(day) {
+    let rate = @TrackWashingMachine.Data.BillingRules.DefaultRate.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    for (const r of RATES) { if (r.ValidFrom <= day) rate = r.PerHour; else break; }
+    return rate;
+}
+
 function updateManualDuration() {
     const s = document.getElementById('manual-start').value;
     const e = document.getElementById('manual-end').value;
@@ -480,7 +500,7 @@ function updateManualDuration() {
     const blocks = diffMin < 5 ? 0 : Math.ceil(Math.max(0, (diffMin - 5) / 60));
     const hh = Math.floor(diffMin / 60), mm = diffMin % 60;
     document.getElementById('manual-duration').textContent =
-        `Duration: ${hh > 0 ? hh + 'h ' : ''}${mm}m → €${(blocks * 0.50).toFixed(2)}`;
+        `Duration: ${hh > 0 ? hh + 'h ' : ''}${mm}m → €${(blocks * rateOn(new Date(s).toISOString().slice(0, 10))).toFixed(2)}`;
 }
 
 document.getElementById('manual-start').addEventListener('change', updateManualDuration);

@@ -33,6 +33,7 @@ builder.Services.AddScoped<PaymentRepository>();
 builder.Services.AddScoped<MachineStateRepository>();
 builder.Services.AddScoped<SettingsRepository>();
 builder.Services.AddScoped<TariffRepository>();
+builder.Services.AddScoped<BillingRateRepository>();
 builder.Services.AddScoped<AnnouncementRepository>();
 builder.Services.AddScoped<CycleEndLogRepository>();
 // End-of-cycle log (30 days in the DB). Registered before the monitors so it is listening
@@ -123,7 +124,11 @@ var ver = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "?";
 startupLog.LogInformation("TrackWashingMachine v{Version} starting", ver);
 
 using (var scope = app.Services.CreateScope())
+{
     await scope.ServiceProvider.GetRequiredService<SqliteDb>().InitializeAsync();
+    // Mirror the hourly rates for messages and logs; SQL reads the table itself.
+    await scope.ServiceProvider.GetRequiredService<BillingRateRepository>().RefreshCacheAsync();
+}
 
 // ── Middleware ─────────────────────────────────────────────────────────────
 if (!app.Environment.IsDevelopment())
@@ -991,6 +996,58 @@ app.MapDelete("/api/admin/tariffs/{id:int}", async (int id, TariffRepository tar
         : Results.BadRequest(new { error = "Keep at least one set of prices" })
 ).RequireAuthorization("AdminOnly");
 
+// ── Admin: the hourly rate tenants pay ──────────────────────────────────────
+// Each rate applies to cycles that start on or after its day. Only future rates can be
+// added, replaced or deleted, so nothing that already ran ever changes price.
+app.MapGet("/api/admin/rates", async (BillingRateRepository rates, TariffRepository tariffs) =>
+{
+    var list  = await rates.GetAllAsync();
+    var now   = DateTime.UtcNow;
+    var today = DateOnly.FromDateTime(now);
+    var current = list.LastOrDefault(r => r.From() <= today);
+
+    // Last full month's usage, to preview what a new rate would bring in against the
+    // electricity it took.
+    var last = new DateOnly(today.Year, today.Month, 1).AddMonths(-1);
+    var (blocks, charged) = await rates.GetMonthUsageAsync(last.Year, last.Month);
+    var cost = await tariffs.GetMonthCostAsync(last.Year, last.Month);
+
+    return Results.Ok(new
+    {
+        rates = list.Select(r => new
+        {
+            r.Id, r.ValidFrom, r.PerHour, r.Notes,
+            status = r.From() > today ? "upcoming" : r == current ? "current" : "past"
+        }),
+        tomorrow = today.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        preview  = new { month = last.ToString("yyyy-MM", CultureInfo.InvariantCulture), blocks, charged, electricity = cost.Total }
+    });
+}).RequireAuthorization("AdminOnly");
+
+app.MapPost("/api/admin/rates", async (RateRequest req, BillingRateRepository rates) =>
+{
+    if (!DateOnly.TryParseExact(req.ValidFrom, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from))
+        return Results.BadRequest(new { error = "Start date must be yyyy-MM-dd" });
+    if (from > DateOnly.FromDateTime(DateTime.UtcNow).AddYears(2))
+        return Results.BadRequest(new { error = "Start date must be within two years" });
+    if (req.PerHour is not { } perHour || perHour < 0.05 || perHour > 20)
+        return Results.BadRequest(new { error = "Rate must be between €0.05 and €20 per started hour" });
+    var notes = string.IsNullOrWhiteSpace(req.Notes) ? null : req.Notes.Trim();
+    if (notes?.Length > 200)
+        return Results.BadRequest(new { error = "Note must be 200 characters or fewer" });
+
+    var error = await rates.SaveAsync(from, Math.Round(perHour, 2), notes);
+    return error is null
+        ? Results.Ok(new { message = $"{BillingRules.Eur(Math.Round(perHour, 2))} per started hour from {from:d MMM yyyy} saved" })
+        : Results.BadRequest(new { error });
+}).RequireAuthorization("AdminOnly");
+
+app.MapDelete("/api/admin/rates/{id:int}", async (int id, BillingRateRepository rates) =>
+    await rates.DeleteAsync(id)
+        ? Results.Ok(new { message = "Upcoming rate deleted" })
+        : Results.BadRequest(new { error = "Only a rate that has not started yet can be deleted" })
+).RequireAuthorization("AdminOnly");
+
 // What one month's electricity cost: the month so far while it is still running.
 app.MapGet("/api/admin/costs/{month}", async (string month, TariffRepository tariffs) =>
     DateOnly.TryParseExact(month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var first)
@@ -1044,6 +1101,7 @@ record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 record ManualCycleRequest(int UserId, string Machine, DateTime StartTime, DateTime EndTime);
 record EntryRequest(string? Kind, double Amount, string? Date, string? Notes);
 record TariffRequest(string? ValidFrom, double? PricePerKwh, double? FixedPerMonth, string? Notes);
+record RateRequest(string? ValidFrom, double? PerHour, string? Notes);
 record ReportRequest(string? Comment);
 record AnnouncementRequest(string? Title, string? Body);
 record ActiveRequest(bool Active);
