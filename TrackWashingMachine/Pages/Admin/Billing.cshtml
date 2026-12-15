@@ -33,6 +33,15 @@
     .sum-bar > div { height:100%; background:var(--credit); border-radius:3px; }
     .sum-usage { font-size:.8rem; color:var(--muted); margin-top:.6rem; display:flex; flex-wrap:wrap; gap:.15rem .9rem; }
     .sum-usage b { color:var(--ink); font-variant-numeric:tabular-nums; }
+    .sum-cost { margin-top:.75rem; padding-top:.65rem; border-top:1px dashed var(--line-soft);
+                display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.35rem 1rem; }
+    .sum-cost .lines { font-size:.8rem; color:var(--muted); }
+    .sum-cost .lines b { color:var(--ink); font-variant-numeric:tabular-nums; }
+    .sum-cost .lines a { color:var(--muted); }
+    .sum-cost .res { font-size:.8rem; color:var(--muted); white-space:nowrap; }
+    .sum-cost .res b { font-size:1rem; font-variant-numeric:tabular-nums; }
+    .sum-cost .res b.in  { color:var(--credit); }
+    .sum-cost .res b.owe { color:var(--owe); }
 
     .overdue { display:flex; gap:.6rem; align-items:flex-start; background:var(--warn-50); border:1px solid #fed7aa;
                border-radius:14px; padding:.7rem .9rem; margin-bottom:1rem; font-size:.86rem; color:#9a3412; }
@@ -130,7 +139,14 @@
             <span><b id="sum-cycles">—</b> cycles</span>
             <span><b id="sum-hours">—</b> wash time</span>
             <span><b id="sum-kwh">—</b> kWh</span>
-            <span>≈ <b id="sum-elec-cost">—</b> electricity <span style="opacity:.7">@@ €0.30/kWh</span></span>
+        </div>
+        <div class="sum-cost">
+            <div class="lines">
+                Electricity <span id="sum-cost-when"></span> <b id="sum-elec-cost">—</b>
+                <span id="sum-cost-split"></span>
+                · <a href="/Admin/Tuning#costs">prices</a>
+            </div>
+            <div class="res">Charged − electricity <b id="sum-result">—</b></div>
         </div>
     </div>
     <div class="sum-pane">
@@ -278,13 +294,31 @@ async function loadBilling() {
     document.getElementById('sum-cycles').textContent  = sum(b => b.cycleCount);
     document.getElementById('sum-hours').textContent   = fmtDur(sum(b => b.totalHours));
     document.getElementById('sum-kwh').textContent     = kwh.toFixed(2);
-    document.getElementById('sum-elec-cost').textContent = eur(kwh * 0.30);
     document.getElementById('sum-owed').textContent    = eur(sum(b => Math.max(0, b.balance)));
     document.getElementById('sum-owing').textContent   = `${owing} tenant${owing === 1 ? '' : 's'}`;
     document.getElementById('sum-credit').textContent  = eur(sum(b => Math.max(0, -b.balance)));
 
     renderTenants();
     renderAptStats();
+    loadCost(charged);
+}
+
+// What the month's electricity cost (every cycle, the admin's included, plus the fixed
+// charge), set against what tenants were charged for it.
+async function loadCost(charged) {
+    const month = currentMonth;
+    const resp = await fetch(`/api/admin/costs/${month}`);
+    if (!resp.ok || month !== currentMonth) return;
+    const c = await resp.json();
+    const res = charged - c.total;
+    document.getElementById('sum-cost-when').textContent  = c.days === 0 ? '' : (c.partial ? 'so far' : '');
+    document.getElementById('sum-elec-cost').textContent  = eur(c.total);
+    document.getElementById('sum-cost-split').textContent = c.days === 0
+        ? '(no prices set for this month)'
+        : `(€${c.fixedCost.toFixed(2)} fixed + ${c.kwh.toFixed(1)} kWh €${c.energyCost.toFixed(2)})`;
+    const r = document.getElementById('sum-result');
+    r.textContent = (res >= 0 ? '+' : '−') + eur(res);
+    r.className   = res >= 0.005 ? 'in' : (res <= -0.005 ? 'owe' : '');
 }
 
 function renderTenants() {
