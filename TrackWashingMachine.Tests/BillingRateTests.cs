@@ -75,7 +75,7 @@ public class BillingRateTests : IAsyncLifetime
     public async Task NewRate_PricesOnlyCyclesFromItsStartDay()
     {
         await TwoHourCycle("2026-12-31");
-        Assert.Null(await _rates.SaveAsync(new DateOnly(2027, 1, 1), 0.70, "new contract"));
+        Assert.Null((await _rates.SaveAsync(new DateOnly(2027, 1, 1), 0.70, "new contract")).Error);
         await TwoHourCycle("2027-01-01");
         await TwoHourCycle("2027-01-20");
 
@@ -86,37 +86,53 @@ public class BillingRateTests : IAsyncLifetime
         Assert.Equal(2.80, jan.Charged, 2);
     }
 
-    [Theory]
-    [InlineData("2026-12-15")]   // today: a cycle may already have run at the old rate
-    [InlineData("2026-12-01")]   // the past
-    public async Task RateCannotStartTodayOrEarlier(string day)
+    [Fact]
+    public async Task RateCannotStartInThePast()
     {
-        await TwoHourCycle("2026-12-15");
-        Assert.NotNull(await _rates.SaveAsync(DateOnly.Parse(day), 0.70, null));
+        await TwoHourCycle("2026-12-10");
+        Assert.NotNull((await _rates.SaveAsync(new DateOnly(2026, 12, 1), 0.70, null)).Error);
         Assert.Equal(1.00, (await _payments.GetAccountAsync(Alice))!.TotalCharged);
     }
 
     [Fact]
-    public async Task UpcomingRate_CanBeReplacedOrDeleted_ButNotOnceItHasStarted()
+    public async Task RateSetToday_StartsNow_CyclesThatAlreadyStartedKeepTheirPrice()
     {
-        Assert.Null(await _rates.SaveAsync(new DateOnly(2027, 1, 1), 0.70, null));
-        Assert.Null(await _rates.SaveAsync(new DateOnly(2027, 1, 1), 0.65, "rounded down"));
+        await TwoHourCycle("2026-12-15");                                  // 10:00 today
+        var (from, error) = await _rates.SaveAsync(new DateOnly(2026, 12, 15), 0.75, null);   // at 12:00
+        Assert.Null(error);
+        Assert.Equal("2026-12-15T12:00:00", from);
+        await Exec($"""
+            INSERT INTO ConsumptionRecords (UserId, StartTime, EndTime, MachineType, EnergyUsedKWh)
+            VALUES ({Alice}, '2026-12-15T12:30:00.0000000Z', '2026-12-15T13:40:00.0000000Z', 'Washer', 0.6)
+        """);                                                              // 12:30, after it
+
+        Assert.Equal(1.00 + 1.50, (await _payments.GetAccountAsync(Alice))!.TotalCharged, 2);
+    }
+
+    [Fact]
+    public async Task UpcomingRate_CanBeReplacedOrDeleted_ButNotOnceACycleUsedIt()
+    {
+        Assert.Null((await _rates.SaveAsync(new DateOnly(2027, 1, 1), 0.70, null)).Error);
+        Assert.Null((await _rates.SaveAsync(new DateOnly(2027, 1, 1), 0.65, "rounded down")).Error);
         var upcoming = (await _rates.GetAllAsync()).Single(r => r.ValidFrom == "2027-01-01");
         Assert.Equal(0.65, upcoming.PerHour);
 
         _now = new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc);   // it has started
+        await TwoHourCycle("2027-01-02");                               // and been used
         Assert.False(await _rates.DeleteAsync(upcoming.Id));
-        Assert.NotNull(await _rates.SaveAsync(new DateOnly(2027, 1, 1), 0.90, null));
+        Assert.NotNull((await _rates.SaveAsync(new DateOnly(2027, 1, 1), 0.90, null)).Error);
 
         var original = (await _rates.GetAllAsync()).Single(r => r.ValidFrom == "2000-01-01");
         Assert.False(await _rates.DeleteAsync(original.Id));
     }
 
     [Fact]
-    public async Task UpcomingRate_CanBeDeleted()
+    public async Task RateNoCycleUsedYet_CanBeDeleted_EvenAfterItStarted()
     {
-        Assert.Null(await _rates.SaveAsync(new DateOnly(2027, 1, 1), 0.70, null));
-        var id = (await _rates.GetAllAsync()).Single(r => r.ValidFrom == "2027-01-01").Id;
+        // A price typed by mistake "from now" can be taken back while nobody has used it.
+        var (from, _) = await _rates.SaveAsync(new DateOnly(2026, 12, 15), 7.50, null);
+        var id = (await _rates.GetAllAsync()).Single(r => r.ValidFrom == from).Id;
+        _now = _now.AddMinutes(10);
         Assert.True(await _rates.DeleteAsync(id));
         Assert.Single(await _rates.GetAllAsync());
     }

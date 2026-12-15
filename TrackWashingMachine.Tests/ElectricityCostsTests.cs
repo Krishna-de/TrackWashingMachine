@@ -196,12 +196,9 @@ public class ElectricityCostsTests : IAsyncLifetime
         Assert.Equal(0.315, yello.PricePerKwh);
         Assert.Equal(16.175, yello.FixedPerMonth);   // €194.10 a year
 
-        // The €0.60 rate is only ever added for 1 January, and only while that is ahead.
-        var rates = await new BillingRateRepository(_db).GetAllAsync();
-        var jan = rates.SingleOrDefault(r => r.ValidFrom == "2027-01-01");
-        if (DateTime.UtcNow < new DateTime(2027, 1, 1)) Assert.Equal(0.60, jan!.PerHour);
-        else Assert.Null(jan);
-        Assert.Equal(rates.Count, rates.Select(r => r.ValidFrom).Distinct().Count());
+        // What tenants pay is the admin's call: the upgrade leaves the rates alone.
+        var rate = Assert.Single(await new BillingRateRepository(_db).GetAllAsync());
+        Assert.Equal(0.50, rate.PerHour);
     }
 
     [Fact]

@@ -1,0 +1,267 @@
+@page
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin")]
+@{
+    ViewData["Title"] = "Prices";
+}
+
+<div class="page-head">
+    <div>
+        <h1>Prices</h1>
+        <div class="sub">What tenants pay per hour, and what the laundry's electricity costs</div>
+    </div>
+    <a href="/Admin/Billing" class="btn btn-sm btn-outline-secondary">Billing</a>
+</div>
+
+<div class="section-title" id="rate">What tenants pay</div>
+<div class="panel p-3 mb-3">
+    <div class="small text-muted mb-2">
+        The price per started hour; the first 5 minutes of every cycle stay free. A new price
+        applies to cycles that <strong>start after</strong> it: pick <strong>today</strong> to
+        start it right now, or a later date to start it at midnight (UTC) that day. Cycles that
+        already started keep their price. A price no cycle has used yet can still be deleted.
+        Tenants see an upcoming price on their home screen and the Help page.
+    </div>
+    <div id="rate-alert"></div>
+    <div id="rate-list" class="mb-2"><div class="text-muted small">Loading…</div></div>
+    <form id="rate-form" class="row g-2 align-items-end" autocomplete="off">
+        <div class="col-6 col-md-3">
+            <label class="form-label small mb-1" for="rf-from">From <span class="text-muted">(today = now)</span></label>
+            <input type="date" id="rf-from" class="form-control form-control-sm" required>
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label small mb-1" for="rf-rate">€ per started hour</label>
+            <input type="number" id="rf-rate" class="form-control form-control-sm" step="0.05" min="0.05" max="20" required>
+        </div>
+        <div class="col-12 col-md-5">
+            <label class="form-label small mb-1" for="rf-notes">Note</label>
+            <input type="text" id="rf-notes" class="form-control form-control-sm" maxlength="200" placeholder="e.g. new electricity contract">
+        </div>
+        <div class="col-12 col-md-2">
+            <button type="submit" class="btn btn-sm btn-primary w-100" id="rf-save">Save price</button>
+        </div>
+    </form>
+    <div class="rate-preview small mt-2" id="rate-preview"></div>
+</div>
+
+<div class="section-title mt-4" id="costs">What the electricity costs</div>
+<div class="panel p-3 mb-4">
+    <div class="small text-muted mb-2">
+        Copy these from the laundry's electricity bill, <strong>tax included</strong>. Billing and
+        the admin home use them to show what the electricity cost and what is left after it.
+        Each set of prices applies from its start date until the next one: when the price or
+        supplier changes, add a new set instead of editing the old one, so past months keep the
+        prices they were billed at. Costs are counted from the first start date.
+    </div>
+    <div id="tariff-alert"></div>
+    <div id="tariff-list" class="mb-2"><div class="text-muted small">Loading…</div></div>
+    <form id="tariff-form" class="row g-2 align-items-end" autocomplete="off">
+        <div class="col-6 col-md-3">
+            <label class="form-label small mb-1" for="tf-from">From</label>
+            <input type="date" id="tf-from" class="form-control form-control-sm" required>
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label small mb-1" for="tf-price">€ per kWh</label>
+            <input type="number" id="tf-price" class="form-control form-control-sm" step="0.0001" min="0" max="5" required placeholder="0.276">
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label small mb-1" for="tf-fixed">Fixed € per month</label>
+            <input type="number" id="tf-fixed" class="form-control form-control-sm" step="0.01" min="0" max="1000" required placeholder="17.90">
+        </div>
+        <div class="col-6 col-md-3">
+            <label class="form-label small mb-1" for="tf-notes">Note</label>
+            <input type="text" id="tf-notes" class="form-control form-control-sm" maxlength="200" placeholder="Supplier or tariff">
+        </div>
+        <div class="col-12 col-md-2">
+            <button type="submit" class="btn btn-sm btn-primary w-100" id="tf-save">Save prices</button>
+        </div>
+    </form>
+    <div class="small text-muted mt-2">
+        The price per kWh is in euros: 27.6 ct is <code>0.276</code>. The fixed charge is the
+        Grundpreis per month. Saving with a start date that already exists replaces those prices.
+    </div>
+</div>
+
+@section Scripts {
+<script>
+function esc(s) {
+    return (s ?? '').toString().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+const fmtDay = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString(undefined,
+    { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+// A price set "from now" carries a time; show it in the viewer's local time.
+const fmtStart = r => r.validFrom.length > 10
+    ? new Date(r.startsUtc).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : fmtDay(r.validFrom);
+
+// ── What tenants pay ──────────────────────────────────────────────────────
+let ratePreview = null;
+
+async function loadRates() {
+    const box = document.getElementById('rate-list');
+    try {
+        const d = await (await fetch('/api/admin/rates')).json();
+        ratePreview = d.preview;
+        const label = { current: 'current', upcoming: 'upcoming', past: '' };
+        box.innerHTML = `
+            <table class="table table-sm table-stack align-middle mb-0">
+                <thead><tr><th>From</th><th class="text-end">Per started hour</th><th>Note</th><th></th></tr></thead>
+                <tbody>${d.rates.slice().reverse().map(r => `
+                    <tr class="${r.status === 'past' ? 'text-muted' : ''}">
+                        <td>${r.validFrom === '2000-01-01' ? 'The start' : fmtStart(r)}${label[r.status]
+                            ? ` <span class="badge ${r.status === 'upcoming' ? 'text-bg-warning' : 'text-bg-light border'}">${label[r.status]}</span>` : ''}</td>
+                        <td class="text-end fw-semibold">€${r.perHour.toFixed(2)}</td>
+                        <td class="text-muted small">${esc(r.notes || '')}</td>
+                        <td class="text-end">${r.deletable
+                            ? `<button class="btn btn-sm btn-link text-danger p-0" onclick="deleteRate(${r.id}, '${fmtStart(r)}')">Delete</button>` : ''}</td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>`;
+        const from = document.getElementById('rf-from');
+        from.min = d.today;
+        const f = document.getElementById('rate-form');
+        if (!f.dataset.filled) {
+            from.value = d.today;
+            const latest = d.rates[d.rates.length - 1];
+            document.getElementById('rf-rate').value = latest.perHour.toFixed(2);
+            f.dataset.filled = '1';
+        }
+        renderRatePreview();
+    } catch {
+        box.innerHTML = '<div class="text-danger small">Could not load rates.</div>';
+    }
+}
+
+// What the rate being typed would have brought in last month, against that month's electricity.
+function renderRatePreview() {
+    const el = document.getElementById('rate-preview');
+    const p = ratePreview;
+    const rate = parseFloat(document.getElementById('rf-rate').value);
+    if (!p || !p.blocks || !Number.isFinite(rate)) { el.innerHTML = ''; return; }
+    const month = new Date(p.month + '-01T00:00:00Z').toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const income = p.blocks * rate, left = income - p.electricity;
+    el.innerHTML = `<span class="text-muted">At this rate, ${esc(month)}'s ${p.blocks} started hours would have brought in</span>
+        <b>€${income.toFixed(2)}</b> <span class="text-muted">(charged €${p.charged.toFixed(2)}).
+        Electricity that month: €${p.electricity.toFixed(2)}, leaving</span>
+        <b class="${left >= 0 ? 'text-success' : 'text-danger'}">${left >= 0 ? '+' : '−'}€${Math.abs(left).toFixed(2)}</b>.`;
+}
+document.getElementById('rf-rate').addEventListener('input', renderRatePreview);
+
+document.getElementById('rate-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = document.getElementById('rf-save');
+    const from = document.getElementById('rf-from').value;
+    const rate = parseFloat(document.getElementById('rf-rate').value);
+    const startsNow = from === document.getElementById('rf-from').min;
+    if (!confirm(`Charge €${rate.toFixed(2)} per started hour for cycles starting ${startsNow ? 'from now on' : 'on or after ' + fmtDay(from)}?`)) return;
+    btn.disabled = true;
+    try {
+        const resp = await fetch('/api/admin/rates', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ validFrom: from, perHour: rate, notes: document.getElementById('rf-notes').value })
+        });
+        const data = await resp.json().catch(() => ({}));
+        rateFlash(resp.ok ? 'success' : 'danger', data.message ?? data.error ?? 'Save failed');
+        if (resp.ok) { document.getElementById('rf-notes').value = ''; loadRates(); }
+    } catch {
+        rateFlash('danger', 'Connection error');
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+async function deleteRate(id, label) {
+    if (!confirm(`Delete the price starting ${label}? No cycle has used it, so no bill changes.`)) return;
+    const resp = await fetch(`/api/admin/rates/${id}`, { method: 'DELETE' });
+    const data = await resp.json().catch(() => ({}));
+    rateFlash(resp.ok ? 'success' : 'danger', data.message ?? data.error ?? 'Delete failed');
+    if (resp.ok) loadRates();
+}
+
+function rateFlash(kind, msg) {
+    document.getElementById('rate-alert').innerHTML =
+        `<div class="alert alert-${kind} py-2 small">${esc(msg)}</div>`;
+    setTimeout(() => { document.getElementById('rate-alert').innerHTML = ''; }, 6000);
+}
+
+// ── Electricity prices ────────────────────────────────────────────────────
+async function loadTariffs() {
+    const box = document.getElementById('tariff-list');
+    try {
+        const d = await (await fetch('/api/admin/tariffs')).json();
+        const list = d.tariffs || [];
+        if (!list.length) { box.innerHTML = '<div class="text-muted small">No prices yet.</div>'; return; }
+        box.innerHTML = `
+            <table class="table table-sm table-stack align-middle mb-0">
+                <thead><tr><th>From</th><th class="text-end">Per kWh</th><th class="text-end">Fixed / month</th><th>Note</th><th></th></tr></thead>
+                <tbody>${list.slice().reverse().map(t => `
+                    <tr>
+                        <td>${fmtDay(t.validFrom)}${t.id === d.currentId ? ' <span class="badge text-bg-light border">current</span>' : ''}</td>
+                        <td class="text-end">€${t.pricePerKwh.toFixed(4)} <span class="text-muted small">(${(t.pricePerKwh * 100).toFixed(2)} ct)</span></td>
+                        <td class="text-end">€${t.fixedPerMonth.toFixed(2)}</td>
+                        <td class="text-muted small">${esc(t.notes || '')}</td>
+                        <td class="text-end">${list.length > 1
+                            ? `<button class="btn btn-sm btn-link text-danger p-0" onclick="deleteTariff(${t.id}, '${fmtDay(t.validFrom)}')">Delete</button>` : ''}</td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>`;
+        // Start a new entry from today's prices, so a change means editing one number.
+        const cur = list.find(t => t.id === d.currentId) || list[list.length - 1];
+        const f = document.getElementById('tariff-form');
+        if (!f.dataset.filled) {
+            document.getElementById('tf-from').value  = new Date().toISOString().slice(0, 10);
+            document.getElementById('tf-price').value = cur.pricePerKwh;
+            document.getElementById('tf-fixed').value = cur.fixedPerMonth.toFixed(2);
+            f.dataset.filled = '1';
+        }
+    } catch {
+        box.innerHTML = '<div class="text-danger small">Could not load prices.</div>';
+    }
+}
+
+document.getElementById('tariff-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = document.getElementById('tf-save');
+    btn.disabled = true;
+    try {
+        const resp = await fetch('/api/admin/tariffs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                validFrom:     document.getElementById('tf-from').value,
+                pricePerKwh:   parseFloat(document.getElementById('tf-price').value),
+                fixedPerMonth: parseFloat(document.getElementById('tf-fixed').value),
+                notes:         document.getElementById('tf-notes').value
+            })
+        });
+        const data = await resp.json().catch(() => ({}));
+        tariffFlash(resp.ok ? 'success' : 'danger', data.message ?? data.error ?? 'Save failed');
+        if (resp.ok) { document.getElementById('tf-notes').value = ''; loadTariffs(); }
+    } catch {
+        tariffFlash('danger', 'Connection error');
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+async function deleteTariff(id, label) {
+    if (!confirm(`Delete the prices from ${label}? Months they covered fall back to the previous prices.`)) return;
+    const resp = await fetch(`/api/admin/tariffs/${id}`, { method: 'DELETE' });
+    const data = await resp.json().catch(() => ({}));
+    tariffFlash(resp.ok ? 'success' : 'danger', data.message ?? data.error ?? 'Delete failed');
+    if (resp.ok) loadTariffs();
+}
+
+function tariffFlash(kind, msg) {
+    document.getElementById('tariff-alert').innerHTML =
+        `<div class="alert alert-${kind} py-2 small">${esc(msg)}</div>`;
+    setTimeout(() => { document.getElementById('tariff-alert').innerHTML = ''; }, 6000);
+}
+
+// Jump to a section only once both have loaded and taken their height.
+Promise.all([loadRates(), loadTariffs()]).then(() => {
+    const target = location.hash === '#costs' || location.hash === '#rate' ? document.querySelector(location.hash) : null;
+    if (target) target.scrollIntoView();
+});
+</script>
+}

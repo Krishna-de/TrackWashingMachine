@@ -15,8 +15,8 @@ power stays above the start threshold for several consecutive polls, and closes
 once it drops away again. Thresholds are per machine and were derived from 40
 real power traces — see [docs/MACHINE-TUNING.md](docs/MACHINE-TUNING.md).
 
-**Billing.** A rate per started hour (€0.50 to begin with, changed by the admin in
-Tuning with a start date, so past cycles keep their price), first 5 minutes free. A cycle is billed to
+**Billing.** A rate per started hour (€0.50 to begin with, changed by the admin on
+the Prices page with a start date, so past cycles keep their price), first 5 minutes free. A cycle is billed to
 the last poll that drew real power, so the wind-down after a machine finishes is
 never charged. A Start the machine does not follow with power draw within 15
 minutes is cancelled: no charge, plug off, and the tenant presses Start again.

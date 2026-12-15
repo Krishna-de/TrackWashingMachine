@@ -3,9 +3,10 @@ using System.Globalization;
 namespace TrackWashingMachine.Data;
 
 /// <summary>
-/// The hourly rates tenants pay. A rate can only be added for a future day and only a
-/// rate that has not started yet can be changed or deleted, so a cycle's price is fixed
-/// once it has run: no tenant's balance moves because the admin edited a rate.
+/// The hourly rates tenants pay. A new rate starts now or on a future day, never earlier,
+/// and a rate can only be changed or deleted while no cycle has started under it, so a
+/// cycle's price is fixed once it has run: no tenant's balance moves because the admin
+/// edited a rate.
 /// </summary>
 public class BillingRateRepository
 {
@@ -34,17 +35,39 @@ public class BillingRateRepository
         return list;
     }
 
+    /// <summary>Ids of rates no cycle has started under yet, which may still be changed or deleted.</summary>
+    public async Task<HashSet<int>> GetUnusedIdsAsync()
+    {
+        using var conn = _db.GetConnection();
+        await conn.OpenAsync();
+        var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT r.Id FROM BillingRates r
+            WHERE NOT EXISTS (SELECT 1 FROM ConsumptionRecords c WHERE c.StartTime >= r.ValidFrom)
+              AND r.Id <> (SELECT Id FROM BillingRates ORDER BY ValidFrom LIMIT 1)
+        """;
+        using var rd = await cmd.ExecuteReaderAsync();
+        var ids = new HashSet<int>();
+        while (await rd.ReadAsync()) ids.Add(rd.GetInt32(0));
+        return ids;
+    }
+
     /// <summary>Loads the rates into <see cref="BillingRules"/> for the C# side.</summary>
     public async Task RefreshCacheAsync() => BillingRules.SetRates(await GetAllAsync());
 
     /// <summary>
-    /// Adds a rate from <paramref name="validFrom"/>, or replaces the upcoming one that starts
-    /// that day. Returns an error message instead when the day is not in the future.
+    /// Adds a rate. A future day starts at midnight UTC (replacing an upcoming rate set for
+    /// that day); today means from this moment on, so cycles that already started today
+    /// keep their price. Returns the rate's start, or an error for a day in the past.
     /// </summary>
-    public async Task<string?> SaveAsync(DateOnly validFrom, double perHour, string? notes)
+    public async Task<(string? ValidFrom, string? Error)> SaveAsync(DateOnly day, double perHour, string? notes)
     {
-        if (validFrom <= Today)
-            return "A new rate can start tomorrow at the earliest, so no cycle that already ran changes price";
+        if (day < Today)
+            return (null, "A new rate can start today at the earliest, so no cycle that already ran changes price");
+
+        var validFrom = day == Today
+            ? UtcNow().ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)
+            : day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         using (var conn = _db.GetConnection())
         {
@@ -55,27 +78,34 @@ public class BillingRateRepository
                 VALUES ($from, $rate, $notes, $at)
                 ON CONFLICT(ValidFrom) DO UPDATE SET PerHour = $rate, Notes = $notes
             """;
-            cmd.Parameters.AddWithValue("$from",  validFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            cmd.Parameters.AddWithValue("$from",  validFrom);
             cmd.Parameters.AddWithValue("$rate",  perHour);
             cmd.Parameters.AddWithValue("$notes", (object?)notes ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$at",    UtcNow().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
             await cmd.ExecuteNonQueryAsync();
         }
         await RefreshCacheAsync();
-        return null;
+        return (validFrom, null);
     }
 
-    /// <summary>Deletes an upcoming rate. Rates that have started are history and stay.</summary>
+    /// <summary>
+    /// Deletes a rate no cycle has started under, e.g. one set by mistake. The first rate
+    /// and any rate a cycle was priced at stay.
+    /// </summary>
     public async Task<bool> DeleteAsync(int id)
     {
+        if (!(await GetUnusedIdsAsync()).Contains(id)) return false;
         int n;
         using (var conn = _db.GetConnection())
         {
             await conn.OpenAsync();
             var cmd = conn.CreateCommand();
-            cmd.CommandText = "DELETE FROM BillingRates WHERE Id = $id AND ValidFrom > $today";
+            cmd.CommandText = """
+                DELETE FROM BillingRates
+                WHERE Id = $id
+                  AND NOT EXISTS (SELECT 1 FROM ConsumptionRecords c WHERE c.StartTime >= BillingRates.ValidFrom)
+            """;
             cmd.Parameters.AddWithValue("$id", id);
-            cmd.Parameters.AddWithValue("$today", Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
             n = await cmd.ExecuteNonQueryAsync();
         }
         if (n > 0) await RefreshCacheAsync();
