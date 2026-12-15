@@ -574,13 +574,22 @@ public class MachineMonitorServiceTests : IAsyncLifetime
         var started = _clock;
         Assert.Equal("drying", _dryer.Phase);
         var est = _dryer.EstimatedEndUtc!.Value;
-        // 140 min of drying + 9 min cool-down from the start, within a poll
-        Assert.InRange((est - started).TotalMinutes, 148.5, 149.5);
+        // One conservative drying length (195 min) + 9 min cool-down, within a poll
+        Assert.InRange((est - started).TotalMinutes, 203.5, 204.5);
 
-        await DryerTickAsync(450, times: 12 * 60);             // 60 min more
+        // A cool-down is only believed after CoolDownNotBefore, because drying dips into the
+        // same power band and back for minutes at a time earlier on.
+        await DryerTickAsync(450, times: 12 * 60);             // 60 min in: too early
+        await DryerTickAsync(100, times: 12);
+        Assert.Equal("drying", _dryer.Phase);
+
+        await DryerTickAsync(450, times: 12 * 60);             // past 110 min of drying
         await DryerTickAsync(100, times: 12);                  // 1 min into the cool-down
         Assert.Equal("cooling", _dryer.Phase);
+        // Confirming the cool-down moves the finish earlier, which the clamp allows, and
+        // pins it to within about a minute.
         Assert.InRange((_dryer.EstimatedEndUtc!.Value - _clock).TotalMinutes, 7.5, 8.5);
+        Assert.True(_dryer.EstimatedEndUtc!.Value < est);
     }
 
     [Fact]
@@ -589,18 +598,51 @@ public class MachineMonitorServiceTests : IAsyncLifetime
         var t0 = new DateTime(2026, 11, 7, 9, 0, 0, DateTimeKind.Utc);
         var heated = new CycleEstimator("Washer", t0);
         heated.Add(t0.AddMinutes(1), 20);
-        Assert.Equal(t0.AddMinutes(82), heated.EstimatedEnd);  // heater not due yet: assume heated
+        Assert.Equal(t0.AddMinutes(90), heated.EstimatedEnd);  // heater not due yet: assume heated
         heated.Add(t0.AddMinutes(3), 2000);
         heated.Add(t0.AddMinutes(30), 25);
-        Assert.Equal(t0.AddMinutes(82), heated.EstimatedEnd);
-        heated.Add(t0.AddMinutes(80), 25);                     // past the usual length
         Assert.Equal(t0.AddMinutes(90), heated.EstimatedEnd);
-        heated.Add(t0.AddMinutes(112), 25);
-        Assert.Null(heated.EstimatedEnd);                      // outran every typical length
+        heated.Add(t0.AddMinutes(89), 25);                     // still inside the estimate
+        Assert.Equal(t0.AddMinutes(90), heated.EstimatedEnd);
+        heated.Add(t0.AddMinutes(95), 25);                     // ran past it
+        Assert.Null(heated.EstimatedEnd);                      // no figure beats a wrong one
+
+        // The heater has been seen as late as 13.7 min in, so a program counts as unheated
+        // only once the whole window has passed without it. Calling it cold sooner would mean
+        // pushing the estimate back out when the heater does arrive.
+        var lateHeat = new CycleEstimator("Washer", t0);
+        lateHeat.Add(t0.AddMinutes(14), 25);
+        Assert.Equal(t0.AddMinutes(90), lateHeat.EstimatedEnd);
 
         var cold = new CycleEstimator("Washer", t0);
-        cold.Add(t0.AddMinutes(10), 25);                       // no heater in the first 6 min
-        Assert.Equal(t0.AddMinutes(50), cold.EstimatedEnd);
+        cold.Add(t0.AddMinutes(16), 25);                       // no heater in the whole window
+        Assert.Equal(t0.AddMinutes(55), cold.EstimatedEnd);
+    }
+
+    [Fact]
+    public void Estimate_NeverMovesLater()
+    {
+        // A countdown that goes up tells the tenant the last number was wrong. Whatever the
+        // machine does, the promised finish may only be pulled in.
+        var t0 = new DateTime(2026, 11, 7, 9, 0, 0, DateTimeKind.Utc);
+        foreach (var machine in new[] { "Washer", "Dryer" })
+        {
+            var est  = new CycleEstimator(machine, t0);
+            var seen = DateTime.MaxValue;
+            // Going past the estimate clears the figure from the tile, and a later one may
+            // then be taken up: that is not a countdown running backwards, so the comparison
+            // restarts whenever no figure is being shown.
+            // Drying/washing, a stall, a burst, the cool-down band, then the quiet tail.
+            double[] profile = [2000, 450, 450, 4, 4, 60, 450, 100, 100, 100, 100, 4, 60, 4, 4];
+            for (var minute = 0; minute < 240; minute++)
+            {
+                est.Add(t0.AddMinutes(minute), profile[minute % profile.Length]);
+                if (est.EstimatedEnd is not { } end) { seen = DateTime.MaxValue; continue; }
+                Assert.True(end <= seen,
+                    $"{machine}: estimate moved later at minute {minute} ({seen:HH:mm} -> {end:HH:mm})");
+                seen = end;
+            }
+        }
     }
 
     // ──────────────────────────────────────────────────────────────────────
