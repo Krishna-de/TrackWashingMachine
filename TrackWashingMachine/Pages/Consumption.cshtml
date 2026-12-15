@@ -38,7 +38,7 @@ else
         <div class="p-3"><div class="text-muted small">Cycles</div><div class="fs-4 fw-bold">@Model.Records.Count</div></div>
         <div class="p-3"><div class="text-muted small">Total time</div><div class="fs-4 fw-bold">@((int)Model.TotalHours)h @(((int)((Model.TotalHours % 1) * 60)).ToString("00"))m</div></div>
         <div class="p-3"><div class="text-muted small">Energy</div><div class="fs-4 fw-bold">@Model.TotalKwh.ToString("F2") kWh</div></div>
-        <div class="p-3"><div class="text-muted small">Electricity ≈ €0.30/kWh</div><div class="fs-4 fw-bold">€@((Model.TotalKwh * 0.30).ToString("F2"))</div></div>
+        <div class="p-3"><div class="text-muted small">Energy cost <a href="/Admin/Tuning#costs" class="text-muted" title="Prices per kWh, set in Tuning. The fixed monthly charge is on Billing.">ⓘ</a></div><div class="fs-4 fw-bold">€@(Model.EnergyCost.ToString("F2"))</div></div>
     </div>
 
     <div class="acct-list mb-3">

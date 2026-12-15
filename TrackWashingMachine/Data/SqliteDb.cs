@@ -342,5 +342,33 @@ public class SqliteDb
             """;
             await m.ExecuteNonQueryAsync();
         }
+
+        if (version < 13)
+        {
+            // What the laundry's electricity costs: a price per kWh and a fixed monthly
+            // charge (Grundpreis), both including tax. Each row applies from ValidFrom
+            // until the next row, so a supplier or price change keeps old months at the
+            // prices they were actually billed at. Nothing is counted before the first row.
+            // Seeded from the 2025/26 bill (27.6 ct/kWh, €17.90/month), starting on the
+            // first recorded cycle so costs and charges cover the same period.
+            var m = conn.CreateCommand();
+            m.CommandText = """
+                CREATE TABLE IF NOT EXISTS ElectricityTariffs (
+                    Id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ValidFrom     TEXT    NOT NULL UNIQUE,   -- yyyy-MM-dd (UTC day)
+                    PricePerKwh   REAL    NOT NULL,          -- €, tax included
+                    FixedPerMonth REAL    NOT NULL,          -- €, tax included
+                    Notes         TEXT,
+                    CreatedAt     TEXT    NOT NULL
+                );
+                INSERT INTO ElectricityTariffs (ValidFrom, PricePerKwh, FixedPerMonth, Notes, CreatedAt)
+                SELECT COALESCE((SELECT substr(MIN(StartTime), 1, 10) FROM ConsumptionRecords),
+                                strftime('%Y-%m-%d', 'now')),
+                       0.276, 17.90, 'Starting tariff', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                WHERE NOT EXISTS (SELECT 1 FROM ElectricityTariffs);
+                PRAGMA user_version = 13;
+            """;
+            await m.ExecuteNonQueryAsync();
+        }
     }
 }

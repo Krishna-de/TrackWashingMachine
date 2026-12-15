@@ -32,6 +32,7 @@ builder.Services.AddScoped<ConsumptionRepository>();
 builder.Services.AddScoped<PaymentRepository>();
 builder.Services.AddScoped<MachineStateRepository>();
 builder.Services.AddScoped<SettingsRepository>();
+builder.Services.AddScoped<TariffRepository>();
 builder.Services.AddScoped<AnnouncementRepository>();
 builder.Services.AddScoped<CycleEndLogRepository>();
 // End-of-cycle log (30 days in the DB). Registered before the monitors so it is listening
@@ -915,38 +916,75 @@ app.MapGet("/api/admin/energy-comparison", async (
     });
 }).RequireAuthorization("AdminOnly");
 
-// ── Admin: Financial summary (all-time kWh, billed, collected) ────────────
-app.MapGet("/api/admin/financial-summary", async (SqliteDb db, PaymentRepository payments) =>
+// ── Admin: Financial summary (all-time billed, collected, real electricity cost) ──
+app.MapGet("/api/admin/financial-summary", async (SqliteDb db, PaymentRepository payments, TariffRepository tariffs) =>
 {
     using var conn = db.GetConnection();
     await conn.OpenAsync();
 
     var cmd = conn.CreateCommand();
     cmd.CommandText = $"""
-        SELECT
-            COALESCE(SUM(c.EnergyUsedKWh), 0)                AS TotalKwh,
-            COALESCE(SUM({BillingRules.ChargeSql("c")}), 0) AS TotalBilled
+        SELECT COALESCE(SUM({BillingRules.ChargeSql("c")}), 0) AS TotalBilled
         FROM ConsumptionRecords c
         JOIN Users u ON u.Id = c.UserId
         WHERE u.IsAdmin = 0 AND {BillingRules.BillableSql("c")}
     """;
-    using var r1 = await cmd.ExecuteReaderAsync();
-    await r1.ReadAsync();
-    var totalKwh    = r1.GetDouble(0);
-    var totalBilled = Math.Round(r1.GetDouble(1), 2);
-    await r1.CloseAsync();
-
+    var totalBilled    = Math.Round(Convert.ToDouble(await cmd.ExecuteScalarAsync()), 2);
     var totalCollected = await payments.GetTotalCollectedAsync();
+    var cost           = await tariffs.GetAllTimeCostAsync();
 
     return Results.Ok(new
     {
-        totalKwh        = Math.Round(totalKwh, 3),
-        realCost        = Math.Round(totalKwh * 0.30, 2),
+        totalKwh   = cost.Kwh,          // every cycle since costs start, the admin's included
+        energyCost = cost.EnergyCost,
+        fixedCost  = cost.FixedCost,
+        realCost   = cost.Total,
+        costSince  = cost.From,
         totalBilled,
         totalCollected,
-        profit          = Math.Round(totalCollected - totalKwh * 0.30, 2)
+        profit     = Math.Round(totalCollected - cost.Total, 2)
     });
 }).RequireAuthorization("AdminOnly");
+
+// ── Admin: electricity tariffs and costs ──────────────────────────────────
+app.MapGet("/api/admin/tariffs", async (TariffRepository tariffs) =>
+{
+    var list = await tariffs.GetAllAsync();
+    var today = DateOnly.FromDateTime(DateTime.UtcNow);
+    return Results.Ok(new { tariffs = list, currentId = ElectricityCosts.On(list, today)?.Id });
+}).RequireAuthorization("AdminOnly");
+
+app.MapPost("/api/admin/tariffs", async (TariffRequest req, TariffRepository tariffs) =>
+{
+    if (!DateOnly.TryParseExact(req.ValidFrom, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from))
+        return Results.BadRequest(new { error = "Start date must be yyyy-MM-dd" });
+    var today = DateOnly.FromDateTime(DateTime.UtcNow);
+    if (from < new DateOnly(2000, 1, 1) || from > today.AddYears(1))
+        return Results.BadRequest(new { error = "Start date must be within a year from today" });
+    if (req.PricePerKwh is not { } price || price < 0 || price > 5)
+        return Results.BadRequest(new { error = "Price per kWh must be between €0 and €5" });
+    if (req.FixedPerMonth is not { } fixedCharge || fixedCharge < 0 || fixedCharge > 1000)
+        return Results.BadRequest(new { error = "Fixed charge must be between €0 and €1000 a month" });
+    var notes = string.IsNullOrWhiteSpace(req.Notes) ? null : req.Notes.Trim();
+    if (notes?.Length > 200)
+        return Results.BadRequest(new { error = "Note must be 200 characters or fewer" });
+
+    var id = await tariffs.SaveAsync(from, Math.Round(price, 4), Math.Round(fixedCharge, 2), notes);
+    return Results.Ok(new { id, message = $"Prices from {from:d MMM yyyy} saved" });
+}).RequireAuthorization("AdminOnly");
+
+app.MapDelete("/api/admin/tariffs/{id:int}", async (int id, TariffRepository tariffs) =>
+    await tariffs.DeleteAsync(id)
+        ? Results.Ok(new { message = "Prices deleted" })
+        : Results.BadRequest(new { error = "Keep at least one set of prices" })
+).RequireAuthorization("AdminOnly");
+
+// What one month's electricity cost: the month so far while it is still running.
+app.MapGet("/api/admin/costs/{month}", async (string month, TariffRepository tariffs) =>
+    DateOnly.TryParseExact(month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var first)
+        ? Results.Ok(await tariffs.GetMonthCostAsync(first.Year, first.Month))
+        : Results.BadRequest(new { error = "Month must be yyyy-MM" })
+).RequireAuthorization("AdminOnly");
 
 app.MapPost("/api/admin/backup", async (IConfiguration config, ILogger<Program> logger) =>
 {
@@ -993,6 +1031,7 @@ record UpdateUserRequest(string? Username, string? Apartment, bool IsAdmin, stri
 record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 record ManualCycleRequest(int UserId, string Machine, DateTime StartTime, DateTime EndTime);
 record EntryRequest(string? Kind, double Amount, string? Date, string? Notes);
+record TariffRequest(string? ValidFrom, double? PricePerKwh, double? FixedPerMonth, string? Notes);
 record ReportRequest(string? Comment);
 record AnnouncementRequest(string? Title, string? Body);
 record ActiveRequest(bool Active);

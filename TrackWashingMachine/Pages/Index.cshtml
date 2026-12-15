@@ -80,6 +80,7 @@
     .kpi:first-child { border-left:0; }
     .kpi .k { font-size:.76rem; color:var(--muted); }
     .kpi .v { font-size:1.35rem; font-weight:800; letter-spacing:-.01em; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .kpi .s { font-size:.72rem; color:var(--muted); margin-top:.1rem; font-variant-numeric:tabular-nums; }
 
     @@media (max-width: 767.98px) {
         .kpis { grid-template-columns:repeat(2, 1fr); }
@@ -227,12 +228,12 @@ else
         </div>
     </div>
 
-    <div class="section-title">All time</div>
+    <div class="section-title">All time <a href="/Admin/Tuning#costs">Prices ›</a></div>
     <div class="panel kpis">
-        <div class="kpi"><div class="k">Energy</div><div class="v" id="fin-kwh">—</div></div>
-        <div class="kpi"><div class="k">Electricity ≈ €0.30/kWh</div><div class="v" id="fin-real-cost">—</div></div>
-        <div class="kpi"><div class="k">Collected</div><div class="v" id="fin-collected">—</div></div>
-        <div class="kpi"><div class="k">Profit / loss</div><div class="v" id="fin-profit">—</div></div>
+        <div class="kpi"><div class="k">Collected</div><div class="v" id="fin-collected">—</div><div class="s" id="fin-billed"></div></div>
+        <div class="kpi"><div class="k">Electricity</div><div class="v" id="fin-real-cost">—</div><div class="s" id="fin-cost-split"></div></div>
+        <div class="kpi"><div class="k">Energy</div><div class="v" id="fin-kwh">—</div><div class="s" id="fin-since"></div></div>
+        <div class="kpi"><div class="k">Profit / loss</div><div class="v" id="fin-profit">—</div><div class="s">collected − electricity</div></div>
     </div>
 
     <div class="section-title">Recent cycles <a href="/Consumption?all=true">All cycles ›</a></div>
@@ -442,11 +443,15 @@ async function loadFinancialSummary() {
     if (!IS_ADMIN) return;
     try {
         const d = await (await fetch('/api/admin/financial-summary')).json();
-        document.getElementById('fin-kwh').textContent       = d.totalKwh.toFixed(3) + ' kWh';
-        document.getElementById('fin-real-cost').textContent = '€' + d.realCost.toFixed(2);
-        document.getElementById('fin-collected').textContent = '€' + d.totalCollected.toFixed(2);
+        const since = new Date(d.costSince + 'T00:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+        document.getElementById('fin-kwh').textContent        = d.totalKwh.toFixed(1) + ' kWh';
+        document.getElementById('fin-since').textContent      = 'since ' + since;
+        document.getElementById('fin-real-cost').textContent  = '€' + d.realCost.toFixed(2);
+        document.getElementById('fin-cost-split').textContent = `€${d.fixedCost.toFixed(2)} fixed + €${d.energyCost.toFixed(2)} energy`;
+        document.getElementById('fin-collected').textContent  = '€' + d.totalCollected.toFixed(2);
+        document.getElementById('fin-billed').textContent     = `of €${d.totalBilled.toFixed(2)} charged`;
         const profEl = document.getElementById('fin-profit');
-        profEl.textContent  = (d.profit >= 0 ? '+' : '') + '€' + d.profit.toFixed(2);
+        profEl.textContent  = (d.profit >= 0 ? '+' : '−') + '€' + Math.abs(d.profit).toFixed(2);
         profEl.className    = 'v ' + (d.profit >= 0 ? 'text-success' : 'text-danger');
     } catch {}
 }
