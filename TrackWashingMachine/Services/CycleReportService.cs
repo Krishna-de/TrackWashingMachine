@@ -32,8 +32,8 @@ public sealed class CycleReportService
         _log    = log;
     }
 
-    /// <summary>Billing rule: EUR 0.50 per started hour, first 5 minutes free.</summary>
-    private static double Charge(double minutes) => BillingRules.ChargeFor(minutes);
+    /// <summary>Billing rule: the hourly rate on the cycle's start day per started hour, first 5 minutes free.</summary>
+    private static double Charge(double minutes, DateTime? startUtc) => BillingRules.ChargeFor(minutes, startUtc);
 
     private static string Esc(string? s) => TelegramClient.Esc(s);
 
@@ -97,7 +97,7 @@ public sealed class CycleReportService
             if (rep.Duration is { } d)
             {
                 var mins = Math.Round(d.TotalMinutes, 1);
-                lines.Add($"⏱ {(int)d.TotalHours}h {d.Minutes}m ({mins} min) → <b>€{Charge(mins):0.00}</b>");
+                lines.Add($"⏱ {(int)d.TotalHours}h {d.Minutes}m ({mins} min) → <b>€{Charge(mins, rep.StartTime):0.00}</b>");
             }
             // The plug meter is the strongest evidence in a dispute: a cycle that drew
             // essentially nothing means the machine never really ran.
@@ -235,7 +235,7 @@ public sealed class CycleReportService
             return new ActionResult("Cycle not adjustable",
                 Render(rep, null) + "\n\n⚠️ Cycle is missing or still running.", Buttons(rep));
 
-        var note = $"Cut {minutes} min ({before:0} → {after:0} min, €{Charge(before):0.00} → €{Charge(after.Value):0.00})";
+        var note = $"Cut {minutes} min ({before:0} → {after:0} min, €{Charge(before, rep.StartTime):0.00} → €{Charge(after.Value, rep.StartTime):0.00})";
         await repo.ResolveAsync(rep.Id, "resolved", note);
 
         var updated = await repo.GetByIdAsync(rep.Id);
@@ -269,7 +269,7 @@ public sealed class CycleReportService
                 ? st.ToLocalTime().ToString("dd MMM HH:mm")
                 : "cycle deleted";
             lines.Add($"\n🚩 <b>#{r.Id}</b> · {Esc(r.Username)} · {Esc(r.MachineType)}" +
-                      $"\n   {when} · {mins:0} min · €{Charge(mins):0.00}" +
+                      $"\n   {when} · {mins:0} min · €{Charge(mins, r.StartTime):0.00}" +
                       $"\n   💬 <i>{Esc(Truncate(r.Comment, 80))}</i>");
         }
         lines.Add("\nUse /cut &lt;id&gt; &lt;minutes&gt; for a custom adjustment.");

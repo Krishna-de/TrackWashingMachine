@@ -111,7 +111,18 @@
 <div class="bill-head">
     <div>
         <h1>Billing</h1>
-        <div class="sub">€0.50 per started hour · the first 5 minutes of every cycle are free</div>
+        @{
+            var billRate = TrackWashingMachine.Data.BillingRules.RateOn(DateTime.UtcNow);
+            var billNext = TrackWashingMachine.Data.BillingRules.NextRate(DateTime.UtcNow);
+        }
+        <div class="sub">
+            @TrackWashingMachine.Data.BillingRules.Eur(billRate) per started hour · the first 5 minutes of every cycle are free
+            @if (billNext is not null)
+            {
+                <span>· @TrackWashingMachine.Data.BillingRules.Eur(billNext.PerHour) from @billNext.From().ToString("d MMM yyyy")</span>
+            }
+            · <a href="/Admin/Prices">change</a>
+        </div>
     </div>
     <div class="bill-tools">
         <div class="month-step">
@@ -144,7 +155,7 @@
             <div class="lines">
                 Electricity <span id="sum-cost-when"></span> <b id="sum-elec-cost">—</b>
                 <span id="sum-cost-split"></span>
-                · <a href="/Admin/Tuning#costs">prices</a>
+                · <a href="/Admin/Prices#costs">prices</a>
             </div>
             <div class="res">Charged − electricity <b id="sum-result">—</b></div>
         </div>
@@ -303,8 +314,8 @@ async function loadBilling() {
     loadCost(charged);
 }
 
-// What the month's electricity cost (every cycle, the admin's included, plus the fixed
-// charge), set against what tenants were charged for it.
+// What the month's electricity cost (the fixed charge plus tenants' cycles; the admin's own
+// laundry is left out), set against what tenants were charged for it.
 async function loadCost(charged) {
     const month = currentMonth;
     const resp = await fetch(`/api/admin/costs/${month}`);
@@ -315,7 +326,7 @@ async function loadCost(charged) {
     document.getElementById('sum-elec-cost').textContent  = eur(c.total);
     document.getElementById('sum-cost-split').textContent = c.days === 0
         ? '(no prices set for this month)'
-        : `(€${c.fixedCost.toFixed(2)} fixed + ${c.kwh.toFixed(1)} kWh €${c.energyCost.toFixed(2)})`;
+        : `(€${c.fixedCost.toFixed(2)} fixed + tenants' ${c.kwh.toFixed(1)} kWh €${c.energyCost.toFixed(2)})`;
     const r = document.getElementById('sum-result');
     r.textContent = (res >= 0 ? '+' : '−') + eur(res);
     r.className   = res >= 0.005 ? 'in' : (res <= -0.005 ? 'owe' : '');
@@ -471,6 +482,15 @@ async function openManualCycle() {
     manualCycleModal.show();
 }
 
+// The hourly rates, so a manual cycle is previewed at the rate of the day it started.
+const RATES = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(
+    TrackWashingMachine.Data.BillingRules.Rates.Select(r => new { r.ValidFrom, r.PerHour })));
+function rateOn(day) {
+    let rate = @TrackWashingMachine.Data.BillingRules.DefaultRate.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    for (const r of RATES) { if (r.ValidFrom <= day) rate = r.PerHour; else break; }
+    return rate;
+}
+
 function updateManualDuration() {
     const s = document.getElementById('manual-start').value;
     const e = document.getElementById('manual-end').value;
@@ -480,7 +500,7 @@ function updateManualDuration() {
     const blocks = diffMin < 5 ? 0 : Math.ceil(Math.max(0, (diffMin - 5) / 60));
     const hh = Math.floor(diffMin / 60), mm = diffMin % 60;
     document.getElementById('manual-duration').textContent =
-        `Duration: ${hh > 0 ? hh + 'h ' : ''}${mm}m → €${(blocks * 0.50).toFixed(2)}`;
+        `Duration: ${hh > 0 ? hh + 'h ' : ''}${mm}m → €${(blocks * rateOn(new Date(s).toISOString().slice(0, 10))).toFixed(2)}`;
 }
 
 document.getElementById('manual-start').addEventListener('change', updateManualDuration);

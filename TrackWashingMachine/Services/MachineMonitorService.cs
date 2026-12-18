@@ -599,7 +599,7 @@ public class MachineMonitorService : BackgroundService
                 anti_crease_bursts = _antiCreaseBursts,
                 cooldown_sec = Math.Round((now - billedEnd).TotalSeconds, 0),
                 duration_min = durationMin, energy_kwh = Math.Round(usedKWh, 4),
-                amount_due = CalculateCharge(durationMin),
+                amount_due = BillingRules.ChargeFor(durationMin, _startTime),
                 billable = durationMin >= BillingRules.GraceMinutes
             });
             _logger.LogInformation("{Machine} cycle DONE for {User}. Energy={KWh:F4} kWh.", MachineName, _currentUsername, usedKWh);
@@ -643,7 +643,7 @@ public class MachineMonitorService : BackgroundService
                 ended_at = now.ToString("o"),
                 duration_min = _cycleRunning ? Math.Round((now - _startTime).TotalMinutes, 1) : 0,
                 was_running = _cycleRunning,
-                amount_due = _cycleRunning ? CalculateCharge((now - _startTime).TotalMinutes) : 0.0
+                amount_due = _cycleRunning ? BillingRules.ChargeFor((now - _startTime).TotalMinutes, _startTime) : 0.0
             });
 
         await _tapo.TurnOffAsync();
@@ -739,9 +739,6 @@ public class MachineMonitorService : BackgroundService
         ClearCycleFields();
     }
 
-    /// <summary>€0.50 per 60-min block, ceiling per cycle; cycles ≤ 5 min are free.</summary>
-    private static double CalculateCharge(double durationMin)
-        => BillingRules.ChargeFor(durationMin);
 
     private void ClearCycleFields()
     {

@@ -370,5 +370,47 @@ public class SqliteDb
             """;
             await m.ExecuteNonQueryAsync();
         }
+
+        if (version < 14)
+        {
+            // The hourly rate tenants pay, each from a start day until the next. Pricing SQL
+            // takes the rate on the day a cycle started (BillingRules.RateSql), so raising the
+            // rate leaves every cycle that already ran at the price it was billed at. Seeded
+            // with the €0.50 that was built in until now, from before the first cycle.
+            var m = conn.CreateCommand();
+            m.CommandText = """
+                CREATE TABLE IF NOT EXISTS BillingRates (
+                    Id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ValidFrom  TEXT    NOT NULL UNIQUE,   -- yyyy-MM-dd (UTC day a cycle starts)
+                    PerHour    REAL    NOT NULL,          -- € per started hour
+                    Notes      TEXT,
+                    CreatedAt  TEXT    NOT NULL
+                );
+                INSERT INTO BillingRates (ValidFrom, PerHour, Notes, CreatedAt)
+                SELECT '2000-01-01', 0.50, 'Original rate', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                WHERE NOT EXISTS (SELECT 1 FROM BillingRates);
+                PRAGMA user_version = 14;
+            """;
+            await m.ExecuteNonQueryAsync();
+        }
+
+        if (version < 15)
+        {
+            // The laundry's new electricity contract, for this installation only (a fresh
+            // database, with no cycles yet, starts clean): Yello Strom Lite from 17 Nov 2026,
+            // the day after Vattenfall's supply ended, at 31.50 ct/kWh and €194.10 a year,
+            // both gross, guaranteed for 12 months. This only changes what the electricity is
+            // counted at; what tenants pay is set by the admin on the Prices page.
+            var m = conn.CreateCommand();
+            m.CommandText = """
+                INSERT INTO ElectricityTariffs (ValidFrom, PricePerKwh, FixedPerMonth, Notes, CreatedAt)
+                SELECT '2026-11-17', 0.315, 16.175, 'Yello Strom Lite, price guarantee to Nov 2027',
+                       strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                WHERE EXISTS (SELECT 1 FROM ConsumptionRecords)
+                  AND NOT EXISTS (SELECT 1 FROM ElectricityTariffs WHERE ValidFrom = '2026-11-17');
+                PRAGMA user_version = 15;
+            """;
+            await m.ExecuteNonQueryAsync();
+        }
     }
 }
